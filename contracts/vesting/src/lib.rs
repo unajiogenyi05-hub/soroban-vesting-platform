@@ -69,6 +69,8 @@ pub enum VestingError {
     ContractIsPaused = 9,
     /// `batch_create_schedule` was called with an empty params vector.
     BatchEmpty = 10,
+    /// `update_beneficiary` was called at or after the cliff end.
+    CliffAlreadyReached = 11,
 }
 
 // ─── Data types ────────────────────────────────────────────────────────────
@@ -376,41 +378,67 @@ impl VestingContract {
             PERSISTENT_BUMP_LEDGERS,
         );
 
-        // 2. Remove schedule_id from old beneficiary's index.
-        let mut old_ids: Vec<u64> = env
+        // 2. Move schedule_id between the beneficiaries' index entries.
+        Self::reassign_schedule_index(&env, &old_beneficiary, &new_beneficiary, schedule_id);
+
+        env.events().publish(
+            (EVT_BEN_XFER,),
+            (schedule_id, old_beneficiary, new_beneficiary),
+        );
+    }
+
+    /// Admin-initiated correction of a schedule's beneficiary address.
+    ///
+    /// Covers the case where a beneficiary loses access to their wallet
+    /// before any tokens have vested.  Only allowed while
+    /// `now < start_time + cliff_duration` — before the cliff end, the vested
+    /// amount is always 0 and `claimed_amount` is 0, so there is never an
+    /// outstanding claimable amount to reconcile.  After the cliff, use the
+    /// beneficiary-initiated [`VestingContract::transfer_beneficiary`] or the
+    /// `revoke()` + `create_schedule()` pair instead.
+    ///
+    /// Requires admin auth. The schedule must be `Active`.
+    ///
+    /// Updates `BeneficiarySchedules` for both the old and the new
+    /// beneficiary atomically within the same transaction.
+    ///
+    /// Emits `("benXfer",)` → `(schedule_id, old_beneficiary, new_beneficiary)`.
+    pub fn update_beneficiary(env: Env, schedule_id: u64, new_beneficiary: Address) {
+        Self::bump_instance(&env);
+        Self::require_admin(&env);
+
+        let mut schedule: VestingSchedule = env
             .storage()
             .persistent()
-            .get(&DataKey::BeneficiarySchedules(old_beneficiary.clone()))
-            .unwrap_or(Vec::new(&env));
-        if let Some(pos) = old_ids.iter().position(|id| id == schedule_id) {
-            old_ids.remove(pos as u32);
+            .get(&DataKey::Schedule(schedule_id))
+            .unwrap_or_else(|| panic_with_error!(&env, VestingError::ScheduleNotFound));
+
+        if schedule.status != ScheduleStatus::Active {
+            panic_with_error!(&env, VestingError::ScheduleNotActive);
         }
-        env.storage().persistent().set(
-            &DataKey::BeneficiarySchedules(old_beneficiary.clone()),
-            &old_ids,
-        );
+
+        let now = env.ledger().timestamp();
+        // Cannot overflow: start_time + cliff_duration is checked at creation.
+        if now >= schedule.start_time + schedule.cliff_duration {
+            panic_with_error!(&env, VestingError::CliffAlreadyReached);
+        }
+
+        let old_beneficiary = schedule.beneficiary.clone();
+
+        // ── Effects ──────────────────────────────────────────────────────────
+        // 1. Update schedule record.
+        schedule.beneficiary = new_beneficiary.clone();
+        env.storage()
+            .persistent()
+            .set(&DataKey::Schedule(schedule_id), &schedule);
         env.storage().persistent().extend_ttl(
-            &DataKey::BeneficiarySchedules(old_beneficiary.clone()),
+            &DataKey::Schedule(schedule_id),
             PERSISTENT_BUMP_THRESHOLD,
             PERSISTENT_BUMP_LEDGERS,
         );
 
-        // 3. Append schedule_id to new beneficiary's index.
-        let mut new_ids: Vec<u64> = env
-            .storage()
-            .persistent()
-            .get(&DataKey::BeneficiarySchedules(new_beneficiary.clone()))
-            .unwrap_or(Vec::new(&env));
-        new_ids.push_back(schedule_id);
-        env.storage().persistent().set(
-            &DataKey::BeneficiarySchedules(new_beneficiary.clone()),
-            &new_ids,
-        );
-        env.storage().persistent().extend_ttl(
-            &DataKey::BeneficiarySchedules(new_beneficiary.clone()),
-            PERSISTENT_BUMP_THRESHOLD,
-            PERSISTENT_BUMP_LEDGERS,
-        );
+        // 2. Move schedule_id between the beneficiaries' index entries.
+        Self::reassign_schedule_index(&env, &old_beneficiary, &new_beneficiary, schedule_id);
 
         env.events().publish(
             (EVT_BEN_XFER,),
@@ -644,6 +672,46 @@ impl VestingContract {
         );
 
         next_id
+    }
+
+    /// Move `schedule_id` between two beneficiaries' `BeneficiarySchedules`
+    /// index entries: remove it from `old_beneficiary`'s vector (if present)
+    /// and append it to `new_beneficiary`'s vector, bumping both TTLs.
+    fn reassign_schedule_index(
+        env: &Env,
+        old_beneficiary: &Address,
+        new_beneficiary: &Address,
+        schedule_id: u64,
+    ) {
+        let old_key = DataKey::BeneficiarySchedules(old_beneficiary.clone());
+        let mut old_ids: Vec<u64> = env
+            .storage()
+            .persistent()
+            .get(&old_key)
+            .unwrap_or(Vec::new(env));
+        if let Some(pos) = old_ids.iter().position(|id| id == schedule_id) {
+            old_ids.remove(pos as u32);
+        }
+        env.storage().persistent().set(&old_key, &old_ids);
+        env.storage().persistent().extend_ttl(
+            &old_key,
+            PERSISTENT_BUMP_THRESHOLD,
+            PERSISTENT_BUMP_LEDGERS,
+        );
+
+        let new_key = DataKey::BeneficiarySchedules(new_beneficiary.clone());
+        let mut new_ids: Vec<u64> = env
+            .storage()
+            .persistent()
+            .get(&new_key)
+            .unwrap_or(Vec::new(env));
+        new_ids.push_back(schedule_id);
+        env.storage().persistent().set(&new_key, &new_ids);
+        env.storage().persistent().extend_ttl(
+            &new_key,
+            PERSISTENT_BUMP_THRESHOLD,
+            PERSISTENT_BUMP_LEDGERS,
+        );
     }
 
     /// Extend instance storage TTL so ADMIN, PAUSED and SCHED_ID do not expire
@@ -1670,6 +1738,188 @@ mod tests {
                 )
             ]
         );
+    }
+
+    // ── transfer_beneficiary: beneficiary reassigns their schedule ───────────
+
+    #[test]
+    fn test_transfer_beneficiary_updates_schedule_and_indexes() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let new_beneficiary = Address::generate(&env);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token.clone(),
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // Halfway through vesting, the beneficiary reassigns the schedule.
+        // claimed_amount and all vesting parameters must be preserved.
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        vesting.transfer_beneficiary(&id, &new_beneficiary);
+
+        let sched = vesting.get_schedule(&id);
+        assert_eq!(sched.beneficiary, new_beneficiary);
+        assert_eq!(sched.claimed_amount, 0);
+        assert_eq!(sched.total_amount, 100_000);
+
+        // Index entries move atomically between the two beneficiaries.
+        assert_eq!(vesting.get_beneficiary_schedules(&beneficiary).len(), 0);
+        let new_ids = vesting.get_beneficiary_schedules(&new_beneficiary);
+        assert_eq!(new_ids.len(), 1);
+        assert_eq!(new_ids.get(0).unwrap(), id);
+
+        // The new beneficiary can claim the vested tokens afterwards.
+        let claimed = vesting.claim(&id);
+        assert_eq!(claimed, 50_000);
+        let tk = soroban_sdk::token::Client::new(&env, &token);
+        assert_eq!(tk.balance(&new_beneficiary), 50_000);
+    }
+
+    // ── update_beneficiary (#318): admin correction before the cliff ─────────
+
+    /// Success case: before the cliff the admin can re-point a schedule at a
+    /// new beneficiary; schedule, both index entries and the event update.
+    #[test]
+    fn test_update_beneficiary_success() {
+        use soroban_sdk::IntoVal;
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let new_beneficiary = Address::generate(&env);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token.clone(),
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        // Still before the cliff: nothing has vested or been claimed.
+        env.ledger().with_mut(|l| l.timestamp = start + 10);
+        vesting.update_beneficiary(&id, &new_beneficiary);
+
+        // Event payload carries the schedule id and both addresses.  Assert it
+        // immediately after the invocation: env.events().all() only reports
+        // events published by the most recent contract invocation.
+        assert_eq!(
+            env.events().all().filter_by_contract(&vesting_id),
+            soroban_sdk::vec![
+                &env,
+                (
+                    vesting_id.clone(),
+                    (symbol_short!("benXfer"),).into_val(&env),
+                    (id, beneficiary.clone(), new_beneficiary.clone()).into_val(&env),
+                )
+            ]
+        );
+
+        // Schedule record points at the new beneficiary; nothing else moved.
+        let sched = vesting.get_schedule(&id);
+        assert_eq!(sched.beneficiary, new_beneficiary);
+        assert_eq!(sched.claimed_amount, 0);
+        assert_eq!(sched.total_amount, 100_000);
+        assert_eq!(sched.status, ScheduleStatus::Active);
+
+        // Both index entries are updated atomically.
+        assert_eq!(vesting.get_beneficiary_schedules(&beneficiary).len(), 0);
+        let new_ids = vesting.get_beneficiary_schedules(&new_beneficiary);
+        assert_eq!(new_ids.len(), 1);
+        assert_eq!(new_ids.get(0).unwrap(), id);
+
+        // The new beneficiary can claim once tokens have vested.
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        let claimed = vesting.claim(&id);
+        assert_eq!(claimed, 50_000);
+        let tk = soroban_sdk::token::Client::new(&env, &token);
+        assert_eq!(tk.balance(&new_beneficiary), 50_000);
+    }
+
+    /// At or after the cliff end the call must panic with CliffAlreadyReached.
+    #[test]
+    #[should_panic(expected = "Error(Contract, #11)")]
+    fn test_update_beneficiary_panics_after_cliff() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let new_beneficiary = Address::generate(&env);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        // Exactly at the cliff end: tokens may already be claimable.
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        vesting.update_beneficiary(&id, &new_beneficiary);
+    }
+
+    /// A revoked schedule can no longer be re-pointed at a new beneficiary.
+    #[test]
+    #[should_panic(expected = "Error(Contract, #7)")]
+    fn test_update_beneficiary_panics_on_revoked_schedule() {
+        let (env, vesting_id, admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let new_beneficiary = Address::generate(&env);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        vesting.revoke(&id, &admin);
+        vesting.update_beneficiary(&id, &new_beneficiary);
+    }
+
+    /// update_beneficiary is admin-only: without the admin's signature the
+    /// Soroban host rejects the call with an auth error.
+    #[test]
+    #[should_panic(expected = "Error(Auth")]
+    fn test_update_beneficiary_panics_if_not_admin() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let new_beneficiary = Address::generate(&env);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        // Drop all mocked authorisations: no address signs the invocation, so
+        // admin.require_auth() inside update_beneficiary must fail.
+        env.set_auths(&[]);
+        vesting.update_beneficiary(&id, &new_beneficiary);
     }
 
     // ── get_unvested_amount ──────────────────────────────────────────────────

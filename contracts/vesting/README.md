@@ -7,7 +7,7 @@ releases them linearly over a configurable schedule.
 
 | Role | Description |
 |------|-------------|
-| **admin** | Creates schedules, revokes unvested tokens, pauses/unpauses. Set at deploy time via constructor. |
+| **admin** | Creates schedules, revokes unvested tokens, pauses/unpauses, corrects a beneficiary address before the cliff (`update_beneficiary`). Set at deploy time via constructor. |
 | **beneficiary** | Claims vested tokens on their own schedule. |
 
 ## Functions
@@ -153,6 +153,30 @@ Authorization: current beneficiary of the schedule.
 
 ---
 
+### `update_beneficiary(env, schedule_id: u64, new_beneficiary: Address)`
+
+Admin-initiated correction of a schedule's beneficiary address — for example
+when a beneficiary loses access to their wallet before any tokens have vested.
+Only allowed while the current ledger timestamp is strictly before
+`start_time + cliff_duration`: at that point the vested amount and
+`claimed_amount` are both 0, so there is never an outstanding claimable amount
+to reconcile. After the cliff, use `transfer_beneficiary` (beneficiary-driven)
+or `revoke()` + `create_schedule()` instead.
+
+Updates the schedule record and both `BeneficiarySchedules` index entries
+atomically. The schedule must be `Active`.
+
+Authorization: admin.
+
+**Panics:**
+- `"schedule not found"` — schedule ID does not exist
+- `"schedule is not active"` — schedule is Revoked or Completed
+- `"cliff already reached"` — called at or after `start_time + cliff_duration`
+
+**Events:** `("benXfer",)` → `(schedule_id: u64, old_beneficiary: Address, new_beneficiary: Address)`
+
+---
+
 ### `get_schedule(env, schedule_id: u64) -> VestingSchedule`
 
 Returns the full schedule struct. Read-only; does not extend TTL.
@@ -267,8 +291,8 @@ Pure getters do **not** bump instance TTL.
 
 | Key | Type | Bumped on |
 |-----|------|-----------|
-| `Schedule(id: u64)` | `VestingSchedule` | `create_schedule`, `claim`, `revoke` |
-| `BeneficiarySchedules(addr: Address)` | `Vec<u64>` | `create_schedule`, `transfer_beneficiary` |
+| `Schedule(id: u64)` | `VestingSchedule` | `create_schedule`, `claim`, `revoke`, `transfer_beneficiary`, `update_beneficiary` |
+| `BeneficiarySchedules(addr: Address)` | `Vec<u64>` | `create_schedule`, `transfer_beneficiary`, `update_beneficiary` |
 
 ### TTL constants
 
@@ -294,6 +318,7 @@ See [docs/ttl.md](../../docs/ttl.md).
 | `("paused",)` | `()` | `pause` |
 | `("unpaused",)` | `()` | `unpause` |
 | `("admXfer",)` | `(old_admin, new_admin)` | `transfer_admin` |
+| `("benXfer",)` | `(schedule_id, old_beneficiary, new_beneficiary)` | `transfer_beneficiary`, `update_beneficiary` |
 
 ---
 
@@ -435,6 +460,14 @@ Each row shows the function that raises it, the stable error code (from the
 | 6 | `ScheduleNotFound` | No schedule exists with the given `schedule_id` |
 | 7 | `ScheduleNotActive` | Schedule status is `Revoked` or `Completed` |
 
+### `update_beneficiary`
+
+| Error code | `VestingError` variant | Triggering condition |
+|:----------:|------------------------|----------------------|
+| 6 | `ScheduleNotFound` | No schedule exists with the given `schedule_id` |
+| 7 | `ScheduleNotActive` | Schedule status is already `Revoked` or `Completed` |
+| 11 | `CliffAlreadyReached` | Current ledger timestamp ≥ `start_time + cliff_duration` |
+
 ### `pause` / `unpause` / `transfer_admin`
 
 These functions panic with a Rust `expect` (not `VestingError`) when the
@@ -445,9 +478,9 @@ contract has not been initialised (i.e., the `ADMIN` storage key is missing):
 | `"not initialized"` | `transfer_admin`, `get_admin` | `ADMIN` key absent from instance storage |
 
 Admin-only functions (`pause`, `unpause`, `transfer_admin`, `create_schedule`,
-`revoke`) will also panic if the required authorization is not satisfied
-(`require_auth` failure), which the Soroban host surfaces as an auth error
-rather than a contract-level panic string.
+`revoke`, `update_beneficiary`) will also panic if the required authorization is
+not satisfied (`require_auth` failure), which the Soroban host surfaces as an auth
+error rather than a contract-level panic string.
 
 ### Read-only getters
 

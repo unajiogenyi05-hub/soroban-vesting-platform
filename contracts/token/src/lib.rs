@@ -1100,11 +1100,14 @@ mod tests {
 
     // ── Constructor guards ────────────────────────────────────────────────────
 
-    /// The constructor must panic with "decimals too large" when `decimals`
-    /// exceeds 18.  Registering the contract with `decimals = 19` exercises
-    /// the guard on line ~84 of lib.rs.
+    /// The constructor must reject `decimals > 18`.  Registering the contract
+    /// with `decimals = 19` exercises the constructor guard: the contract
+    /// invocation fails with `TokenError::DecimalsTooLarge` (error code 1),
+    /// and `env.register` surfaces that failure to the test as
+    /// `HostError: Error(Context, InvalidAction)` (the contract error code
+    /// itself appears in the host's diagnostic event log).
     #[test]
-    #[should_panic(expected = "decimals too large")]
+    #[should_panic(expected = "Error(Context, InvalidAction)")]
     fn test_constructor_rejects_decimals_too_large() {
         let env = Env::default();
         env.mock_all_auths();
