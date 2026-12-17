@@ -20,6 +20,12 @@ referenced files for the authoritative implementation.
 10. [Is this safe to use on mainnet?](#10-is-this-safe-to-use-on-mainnet)
 11. [What does get\_claimable() return for Completed or Revoked schedules?](#11-what-does-get_claimable-return-for-completed-or-revoked-schedules)
 12. [How do owner-set changes (add/remove/threshold) work in the multisig?](#12-how-do-owner-set-changes-addremovethreshold-work-in-the-multisig)
+13. [Can I use any SEP-0041 token, or only the token in this repo?](#13-can-i-use-any-sep-0041-token-or-only-the-token-in-this-repo)
+14. [Can the beneficiary transfer their schedule to another address?](#14-can-the-beneficiary-transfer-their-schedule-to-another-address)
+15. [Is there a maximum number of schedules per beneficiary?](#15-is-there-a-maximum-number-of-schedules-per-beneficiary)
+16. [How do I run the backend locally without a deployed contract?](#16-how-do-i-run-the-backend-locally-without-a-deployed-contract)
+17. [Is there a way to test without deploying to Testnet?](#17-is-there-a-way-to-test-without-deploying-to-testnet)
+18. [Why does claim() fail with "nothing to claim"?](#18-why-does-claim-fail-with-nothing-to-claim)
 
 ---
 
@@ -322,3 +328,197 @@ Constraints enforced at execution time:
 
 Source: `internal_add_owner()`, `internal_remove_owner()`,
 `internal_update_threshold()` in `contracts/multisig/src/lib.rs`.
+
+---
+
+## 13. Can I use any SEP-0041 token, or only the token in this repo?
+
+Any token contract that implements the SEP-0041 token interface works, not
+just `contracts/token` from this repository.
+
+The vesting contract never assumes a specific token address.  Each schedule
+stores its own `token: Address`, and every transfer goes through
+`soroban_sdk::token::Client` — the SDK client for the SEP-0041 interface
+(`transfer`, `balance`, …).  Concretely you can lock:
+
+- the reference token contract in `contracts/token/`;
+- a **Stellar Asset Contract (SAC)** wrapping a classic issued asset — SACs
+  expose the SEP-0041 interface, so the wrapped asset works without any
+  adapter;
+- any third-party Soroban token that implements SEP-0041.
+
+Because the token address is a per-schedule field, different schedules can
+lock different tokens in the same vesting contract, and
+`batch_create_schedule` may mix tokens within one batch.
+
+Integration notes:
+
+- Amounts are expressed in the token's **smallest units**; the vesting
+  contract performs no decimal conversion, so read `decimals` from the token
+  contract off-chain when displaying values.
+- The `from` address in `CreateScheduleParams` must hold (and authorize the
+  transfer of) the deposited `total_amount` in that token.
+
+Source: `create_schedule_internal()` in `contracts/vesting/src/lib.rs`
+(`token::Client::new(env, &params.token_address)`), and the `token_address`
+field documented in `contracts/vesting/README.md`.
+
+---
+
+## 14. Can the beneficiary transfer their schedule to another address?
+
+Yes — the beneficiary drives the transfer themselves via
+`transfer_beneficiary(schedule_id, new_beneficiary)`:
+
+- the **current** beneficiary of the schedule must authorize the call;
+- the schedule must be `Active` (not Revoked or Completed) and the contract
+  must not be paused;
+- all vesting parameters and `claimed_amount` are preserved, so the new
+  beneficiary inherits exactly where the schedule left off;
+- both `BeneficiarySchedules` index entries are updated atomically — the ID
+  disappears from the old beneficiary's list and appears in the new one;
+- the call emits `("benXfer",)` with
+  `(schedule_id, old_beneficiary, new_beneficiary)`.
+
+After the transfer only the new beneficiary can `claim()`; the old address has
+no further rights over the schedule.  This is deliberately a beneficiary-side
+operation: the admin cannot reassign a schedule on the beneficiary's behalf.
+If the admin must replace a beneficiary address (for example a lost wallet),
+the available admin-side route today is `revoke()` followed by
+`create_schedule()` with the corrected address — see
+`contracts/vesting/README.md` for both functions.
+
+---
+
+## 15. Is there a maximum number of schedules per beneficiary?
+
+**No contract-level cap exists.**  Schedules per beneficiary are tracked in a
+`Vec<u64>` under `DataKey::BeneficiarySchedules(beneficiary)`, which grows
+with every `create_schedule` (and `batch_create_schedule`) for that address,
+and the global schedule counter is a `u64`.
+
+The practical limits are Soroban resource limits, not the contract:
+
+- each creation writes two persistent entries (the `Schedule` record and the
+  beneficiary's index vector) plus the instance counter, so ledger write
+  fees and the instruction budget bound how many schedules one transaction
+  can create — `batch_create_schedule` is atomic, so an oversized batch
+  fails whole;
+- read-side costs grow linearly with the list:
+  `get_claimed_by_beneficiary()` walks every schedule ID in the beneficiary's
+  vector and loads each schedule, so a beneficiary with thousands of
+  schedules should aggregate off-chain instead of hammering that getter.
+
+For very large populations, prefer many beneficiaries with few schedules
+each over one beneficiary with an enormous index.
+
+Source: `DataKey::BeneficiarySchedules`,
+`get_beneficiary_schedules()`, and `get_claimed_by_beneficiary()` in
+`contracts/vesting/src/lib.rs`.
+
+---
+
+## 16. How do I run the backend locally without a deployed contract?
+
+The backend boots without any Stellar connection and serves documented stub
+responses until you wire it to a deployment:
+
+```bash
+cd backend
+npm install
+npm start        # listens on PORT (default 3001)
+```
+
+Behavior without contract IDs:
+
+- Routes that need an on-chain target require a `contractId` — either the
+  `VESTING_CONTRACT_ID` env var or a per-request `contractId` in the body /
+  query string.  Without one they return HTTP 400
+  (`contractId is required`).
+- Mutating routes never submit transactions in the stub mode.
+  `POST /api/vesting/schedule` validates the request (required fields,
+  positive `totalAmount`, `cliffDuration <= totalDuration`) and answers
+  `202` with the echoed schedule payload and the note *"Schedule creation
+  queued. Sign and submit the transaction."*
+- Reads return stubbed shapes: `GET /api/vesting/claimable/:id` answers with
+  `claimableAmount: 0` and a note pointing at `VESTING_CONTRACT_ID`, and
+  `GET /api/vesting/schedule/:id` returns the documented stub object the
+  frontend is built against.
+
+So the API contract can be developed and smoke-tested end-to-end with zero
+on-chain state.  For live data, set `VESTING_CONTRACT_ID`,
+`TOKEN_CONTRACT_ID`, `MULTISIG_CONTRACT_ID` and `SOURCE_SECRET_KEY` in
+`.env` (see `.env.example` and the README's *Backend API — live data note*).
+`scripts/create-schedule-example.js` shows a ready-made `POST` against
+`http://localhost:3001`.
+
+Source: `backend/src/routes/vesting.js` (stub responses and the
+`contractIdMiddleware`) and `backend/src/services/stellar.js`.
+
+---
+
+## 17. Is there a way to test without deploying to Testnet?
+
+Yes — three levels, none of which needs a public network:
+
+1. **Rust unit tests (`cargo test --all`)** run the contracts inside a
+   simulated Soroban `Env`: contracts are registered in-process, token
+   contracts are deployed as mock stellar assets, authorization is mocked,
+   and ledger timestamps are advanced directly to time-travel cliffs and
+   vesting milestones.  This is where the behavioral coverage lives — cliff
+   blocking, linear amounts, revoke/pause semantics, TTL bumps, multisig
+   flows, event payloads.
+2. **Backend tests (`cd backend && npm test`)** run the Express routes
+   offline under Jest — request validation and stub shapes are verified with
+   no RPC endpoint involved.
+3. **Local network for near-production checks**: build the WASM
+   (`stellar contract build` / `make build-optimized`) and, if you want
+   end-to-end submission without the public Testnet, run a local
+   `soroban-rpc` + Core quickstart container and point
+   `STELLAR_RPC_URL`/`STELLAR_NETWORK` at it.
+
+The Testnet deployment path in `docs/testnet-demo.md` and `make
+deploy-testnet` is for demonstration only; it is not a prerequisite for
+contributing.
+
+Source: `#[cfg(test)] mod tests` in `contracts/*/src/lib.rs`,
+`backend/src/routes/*.test.js`, `CONTRIBUTING.md` (local test commands), and
+`.env.example` (`STELLAR_RPC_URL`).
+
+---
+
+## 18. Why does claim() fail with "nothing to claim"?
+
+`claim()` panics with the typed error `VestingError::NothingToClaim`
+(code 8) whenever the claimable amount is not strictly positive:
+
+```rust
+let claimable = vested_amount(&schedule, now) - schedule.claimed_amount;
+if claimable <= 0 {
+    panic_with_error!(&env, VestingError::NothingToClaim);
+}
+```
+
+In practice you hit it in two situations:
+
+1. **Before the cliff end** (`now < start_time + cliff_duration`): the
+   vested amount is 0, so there is nothing to claim yet.  With
+   `cliff_duration = 0` this reduces to calling before `start_time` or
+   before any time has elapsed.
+2. **Between vesting steps**: the beneficiary already claimed everything
+   vested so far (`claimed_amount == vested_amount`) and no additional
+   tokens have vested since.  `claim()` is not incremental — it always
+   sweeps *all* currently vested-but-unclaimed tokens.
+
+A fully claimed schedule is a different error: when the final claim sets
+`claimed_amount == total_amount`, the status becomes `Completed`, and any
+further `claim()` fails earlier with `ScheduleNotActive` (code 7) instead.
+
+Before calling `claim()`, poll the read-only getter `get_claimable(schedule_id)`
+(or `get_claimable_at(schedule_id, timestamp)` for projections) — it returns
+the same difference clamped to `0` instead of panicking, which is the safe
+way for dashboards and bots to decide whether a claim is worth submitting.
+
+Source: `claim()` and `get_claimable()` in `contracts/vesting/src/lib.rs`;
+error table in `contracts/vesting/README.md`.
+
