@@ -74,6 +74,10 @@ Use GitHub's built-in private vulnerability reporting:
   front-running window that existed with a two-step `deploy → initialize` pattern. An attacker
   can no longer call `initialize` on a freshly deployed contract before the legitimate owner does.
 
+For a detailed per-function authorization table, CEI compliance notes, integer
+overflow guards, and known limitations see
+[docs/security-architecture.md](docs/security-architecture.md).
+
 ---
 
 ## Acknowledgements
