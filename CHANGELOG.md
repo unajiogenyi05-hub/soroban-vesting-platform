@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- contracts/multisig: `get_confirmations(env, proposal_id) -> Vec<Address>` read-only view (#305). Returns all owner addresses that have confirmed a proposal. No write footprint. New tests: `test_get_confirmations_empty`, `test_get_confirmations_subset`, `test_get_confirmations_after_revoke`.
+
 ### Added — 2026-10-15
 
 - contracts/vesting: `batch_create_schedule(env, params: Vec<CreateScheduleParams>) -> Vec<u64>`

@@ -191,6 +191,22 @@ extend TTL.
 
 ---
 
+### `get_confirmations(env, proposal_id: u64) -> Vec<Address>`
+
+Returns the list of owner addresses that have confirmed `proposal_id`.
+
+Iterates the current owner list and includes any owner for whom a
+`Confirm(proposal_id, owner)` persistent entry exists. Confirmations from
+owners who were subsequently removed are not included (their `Confirm` keys
+were deleted by `RemoveOwner`).
+
+Returns an empty `Vec` if no owner has confirmed or the proposal does not
+exist.
+
+Read-only; no write footprint, does not extend TTL.
+
+---
+
 ### `extend_ttl(env)`
 
 Permissionless. Extends the contract instance TTL to `INSTANCE_BUMP_LEDGERS`
