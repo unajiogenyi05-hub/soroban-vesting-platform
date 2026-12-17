@@ -3185,6 +3185,9 @@ mod tests {
                 )
             ]
         );
+
+        // Storage now holds the replacement address.
+        assert_eq!(vesting.get_admin(), new_admin);
     }
 
     // ── transfer_beneficiary: beneficiary reassigns their schedule ───────────
