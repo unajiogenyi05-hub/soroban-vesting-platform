@@ -2368,4 +2368,66 @@ mod prop_tests {
         );
         assert_eq!(ms.proposal_count(), 3);
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // get_confirmations() tests
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// get_confirmations returns an empty vec when no one has confirmed.
+    #[test]
+    fn test_get_confirmations_empty() {
+        let (env, contract_id, o1, _o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let stub_id = env.register(stub_token::StubToken, ());
+
+        let id = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "conf test"),
+        );
+        assert_eq!(ms.get_confirmations(&id).len(), 0);
+    }
+
+    /// get_confirmations returns only owners who have confirmed.
+    #[test]
+    fn test_get_confirmations_subset() {
+        let (env, contract_id, o1, o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let stub_id = env.register(stub_token::StubToken, ());
+
+        let id = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "conf test"),
+        );
+        ms.confirm(&o1, &id);
+        ms.confirm(&o2, &id);
+
+        let confs = ms.get_confirmations(&id);
+        assert_eq!(confs.len(), 2);
+        assert!(confs.iter().any(|a| a == o1));
+        assert!(confs.iter().any(|a| a == o2));
+    }
+
+    /// get_confirmations reflects revoke_confirmation correctly.
+    #[test]
+    fn test_get_confirmations_after_revoke() {
+        let (env, contract_id, o1, o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let stub_id = env.register(stub_token::StubToken, ());
+
+        let id = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "conf test"),
+        );
+        ms.confirm(&o1, &id);
+        ms.confirm(&o2, &id);
+        ms.revoke_confirmation(&o2, &id);
+
+        let confs = ms.get_confirmations(&id);
+        assert_eq!(confs.len(), 1);
+        assert!(confs.iter().any(|a| a == o1));
+        assert!(!confs.iter().any(|a| a == o2));
+    }
 }
