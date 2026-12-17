@@ -1622,6 +1622,18 @@ mod tests {
         );
     }
 
+    /// schedule_exists never panics, even for very large or u64::MAX IDs.
+    #[test]
+    fn test_schedule_exists_does_not_panic_for_any_id() {
+        let (env, vesting_id, _admin, _b, _f) = setup();
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+
+        // These IDs have never been created — must return false, not panic.
+        assert!(!vesting.schedule_exists(&0u64));
+        assert!(!vesting.schedule_exists(&u64::MAX));
+        assert!(!vesting.schedule_exists(&999_999_999u64));
+    }
+
     // ── Upgrade 1: vesting arithmetic uses saturating_mul ────────────────────
     //
     // For very large amounts (close to i128::MAX / max realistic elapsed),
