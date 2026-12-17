@@ -233,6 +233,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   contract guard itself is unchanged; only the test's panic expectation
   is corrected so `cargo test --all` is green.
 
+### Added — 2026-10-18
+
+- docs/faq.md: six new answers to common integration questions (#317),
+  bringing the FAQ to 18 entries and closing the gaps integrators previously
+  had to mine from the README, architecture notes and contract source:
+  - *Can I use any SEP-0041 token, or only the token in this repo?* — the
+    vesting contract stores a per-schedule token address and transfers via
+    `soroban_sdk::token::Client`, so any SEP-0041 implementation works,
+    including SAC-wrapped classic assets; amounts are smallest units.
+  - *Can the beneficiary transfer their schedule?* — `transfer_beneficiary`
+    semantics: current-beneficiary auth, Active schedule, not paused,
+    parameters and `claimed_amount` preserved, both index entries moved,
+    `("benXfer",)` emitted; admin-side route is revoke + re-create.
+  - *Maximum schedules per beneficiary?* — no contract cap; practical limits
+    are Soroban write/instruction budgets, and `get_claimed_by_beneficiary`
+    cost grows linearly with the index size.
+  - *Running the backend without a deployed contract* — boot steps, the
+    `contractId` requirement, the documented stub responses (202 on
+    schedule creation, `claimableAmount: 0` reads), and the env vars needed
+    for live data.
+  - *Testing without deploying to Testnet* — simulated-`Env` unit tests,
+    offline Jest route tests, and a local `soroban-rpc` quickstart as the
+    near-production option.
+  - *Why claim() fails with "nothing to claim"* — `VestingError::
+    NothingToClaim` (code 8) fires when vested − claimed ≤ 0: before the
+    cliff end or between vesting steps; a fully claimed schedule fails with
+    `ScheduleNotActive` instead; poll `get_claimable()` first.
+  The table of contents was extended accordingly.  The README already links
+  the FAQ from its documentation index.
+
+- CI baseline fixes so this PR's fmt/clippy/test jobs are green:
+  `cargo fmt --all` applied to four over-long `assert_eq!` lines in
+  `contracts/multisig/src/lib.rs` (main currently fails
+  `cargo fmt --all -- --check` with the stable-toolchain rustfmt CI uses),
+  and `contracts/token/src/lib.rs`
+  `test_constructor_rejects_decimals_too_large` now expects
+  `Error(Context, InvalidAction)` — the panic surface `env.register` raises
+  under soroban-sdk 27 testutils when the constructor fails with
+  `TokenError::DecimalsTooLarge` (code 1).  Neither contract's behavior
+  changes.
+
 ### Added — 2026-10-17
 
 - backend/src/services/stellar.js: `validateStellarAddress(addr)` helper (#132).
