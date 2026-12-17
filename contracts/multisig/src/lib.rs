@@ -667,7 +667,7 @@ impl MultisigContract {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soroban_sdk::testutils::{storage as test_storage, Address as _, Ledger};
+    use soroban_sdk::testutils::{storage as test_storage, Address as _};
     use soroban_sdk::{symbol_short, Env, String};
 
     // ── Helpers ─────────────────────────────────────────────────────────────
@@ -1491,6 +1491,35 @@ mod tests {
         // o2 has also not confirmed. Calling revoke_confirmation() here must
         // panic with "not confirmed" because no confirmation exists to revoke.
         ms.revoke_confirmation(&o2, &id);
+    }
+
+    // ── Issue #339: has_confirmed() is false after revoke_confirmation() ────
+    //
+    // revoke_confirmation() removes the Confirm(proposal_id, owner) entry
+    // with storage().persistent().remove() rather than overwriting it with
+    // false. Assert the read flips true → false around the revoke so callers
+    // relying on the view (UI badges, re-confirm flows) observe the removal.
+
+    #[test]
+    fn test_has_confirmed_false_after_revoke() {
+        let (env, contract_id, o1, _o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let stub_id = env.register(stub_token::StubToken, ());
+
+        let id = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "revoke view test"),
+        );
+
+        // Before any confirmation the view must report false.
+        assert!(!ms.has_confirmed(&id, &o1));
+
+        ms.confirm(&o1, &id);
+        assert!(ms.has_confirmed(&id, &o1));
+
+        ms.revoke_confirmation(&o1, &id);
+        assert!(!ms.has_confirmed(&id, &o1));
     }
 
     #[test]
