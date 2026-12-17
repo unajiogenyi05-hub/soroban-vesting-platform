@@ -282,6 +282,54 @@ create_schedule(params)
 
 ---
 
+## Vesting Math
+
+### Formula
+
+The contract computes how many tokens have vested at any point in time with:
+
+```
+vested(now) =
+  0                               if now < start_time + cliff_duration
+  total_amount                    if elapsed >= total_duration
+  elapsed * total_amount / total_duration   otherwise
+```
+
+where `elapsed = now - start_time`. The division is **integer (floor) division**,
+so the result is always rounded down to the nearest whole token unit (stroop).
+
+### Worked example
+
+Schedule: `total_amount = 10`, `total_duration = 3 s`, no cliff.
+
+| elapsed (s) | Exact pro-rata | `vested_amount` (integer) | Dust held |
+|-------------|---------------|--------------------------|-----------|
+| 0 | 0.00 | 0 | 0 |
+| 1 | 3.33 | 3 | 0.33 |
+| 2 | 6.66 | 6 | 0.66 |
+| 3 | 10.00 | 10 *(returns `total_amount`)* | 0 |
+
+Claims at t=1 and t=2 each return 3 tokens. The final claim at t=3 returns
+4 tokens — the extra token is the accumulated rounding dust from the two
+earlier claims. No tokens are permanently stuck: `claim()` marks the schedule
+`Completed` when `claimed_amount >= total_amount`, draining any remainder.
+
+### Behavioral implication
+
+- **Dust accumulates in the contract** until `elapsed >= total_duration`, at
+  which point `vested_amount` returns `total_amount` exactly.
+- **The last `claim()` call is always larger than or equal to previous calls**
+  when rounding dust has accumulated, because it receives whatever tokens
+  remain rather than another floor-divided slice.
+- Poll `get_claimable()` before calling `claim()` to know the exact amount
+  transferable at the current ledger timestamp — do not rely on a fixed
+  per-second growth rate.
+
+See [contracts/vesting/README.md](contracts/vesting/README.md#rounding-behavior)
+for a fuller worked example with a 99-token / 100-second schedule.
+
+---
+
 ## Contract API reference
 
 ### Token
