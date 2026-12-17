@@ -1331,6 +1331,35 @@ mod tests {
         // Minting any more overflows total supply.
         token.mint(&r2, &1);
     }
+
+    // ── Issue #336: transfer() to self leaves balance and total_supply ─────
+    //
+    // _transfer() writes the debited `from` balance before it reads `to`'s
+    // balance. When from == to both reads and writes hit the same persistent
+    // Balance key, so the debit and the credit must cancel out exactly —
+    // the account must not lose tokens and the supply must be preserved.
+
+    #[test]
+    fn test_transfer_to_self_leaves_balance_unchanged() {
+        let (env, contract_id, admin) = deploy();
+        let token = TokenContractClient::new(&env, &contract_id);
+
+        let initial = token.balance(&admin);
+        assert_eq!(initial, 1_000_000);
+
+        token.transfer(&admin, &admin, &1_000);
+
+        assert_eq!(
+            token.balance(&admin),
+            initial,
+            "self-transfer must not change the sender's balance"
+        );
+        assert_eq!(
+            token.total_supply(),
+            1_000_000,
+            "self-transfer must not change total_supply"
+        );
+    }
 }
 
 // ─── Property-based tests (proptest) ─────────────────────────────────────────
