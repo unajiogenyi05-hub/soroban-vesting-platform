@@ -636,6 +636,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   calls already in `lib.rs`. No code changes — all `panic!` strings were
   already replaced by `VestingError` in the `#[contracterror]` enum (PR #124).
 
+### Changed
+
+- contracts/multisig/src/lib.rs: `require_owner()` now delegates to
+  `is_owner()` instead of duplicating the ownership check inline (#323).
+  Both functions now share a single implementation, ensuring they can never
+  silently diverge. No behavior change; all existing multisig tests pass.
+
 ### Tests — 2026-10-16
 
 - backend/src/routes/vesting.test.js: expanded test coverage for
