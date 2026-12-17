@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- contracts/multisig: `is_executable(env, proposal_id) -> bool` read-only view (#304). Returns `true` when a proposal is `Pending` and `confirmation_count >= threshold`. No write footprint. New tests: `test_is_executable_false_below_threshold`, `test_is_executable_true_at_threshold`, `test_is_executable_false_after_execute`.
+
 ### Added — 2026-10-15
+
+- contracts/vesting: documented `BeneficiarySchedules` unbounded growth pattern (#306). The `Vec<u64>` stored at `DataKey::BeneficiarySchedules(beneficiary)` grows with every `create_schedule` call and is never pruned. Added storage-considerations note to `contracts/vesting/README.md` and a `///` doc comment to `get_beneficiary_schedules()` advising callers to filter by status client-side.
 
 - contracts/vesting: `batch_create_schedule(env, params: Vec<CreateScheduleParams>) -> Vec<u64>`
   (#122). Creates multiple vesting schedules atomically in a single transaction.

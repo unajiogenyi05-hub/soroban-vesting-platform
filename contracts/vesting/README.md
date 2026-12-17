@@ -153,6 +153,28 @@ Returns 0 if nothing is claimable. Read-only; does not extend TTL.
 Returns the list of schedule IDs for a beneficiary. Returns an empty vector
 if no schedules exist. Read-only; does not extend TTL.
 
+#### Storage considerations
+
+`DataKey::BeneficiarySchedules(beneficiary)` stores a `Vec<u64>` that grows
+by one entry for each `create_schedule` call. Revoked and completed schedule
+IDs are **never** pruned; they remain in the Vec indefinitely.
+
+For beneficiaries with many schedules the serialized Vec grows proportionally,
+raising read and write fees on every access. If a beneficiary accumulates
+hundreds of entries (for example via repeated `batch_create_schedule` calls),
+callers should filter the returned IDs by status:
+
+```rust
+// Example: collect only active schedule IDs
+let ids = contract.get_beneficiary_schedules(&beneficiary);
+let active: Vec<u64> = ids
+    .iter()
+    .filter(|id| contract.get_schedule(id).status == ScheduleStatus::Active)
+    .collect();
+```
+
+There is no on-chain pruning mechanism; cleanup requires a contract upgrade.
+
 ---
 
 ### `get_admin(env) -> Address`

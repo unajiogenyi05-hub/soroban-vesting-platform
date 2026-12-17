@@ -344,6 +344,17 @@ impl VestingContract {
         (Self::vested_amount(&schedule, now) - schedule.claimed_amount).max(0)
     }
 
+    /// Returns all schedule IDs ever created for `beneficiary`.
+    ///
+    /// **Growth note:** `DataKey::BeneficiarySchedules(beneficiary)` is a
+    /// `Vec<u64>` that grows by one entry per `create_schedule` call.
+    /// Revoked and completed IDs are **never** removed.  For beneficiaries
+    /// with many schedules (e.g. via `batch_create_schedule`), the Vec can
+    /// become large, increasing storage read/write fees.
+    ///
+    /// Callers should filter by status using `get_schedule(id)` to find
+    /// only `Active` entries rather than assuming all returned IDs are
+    /// currently active.
     pub fn get_beneficiary_schedules(env: Env, beneficiary: Address) -> Vec<u64> {
         env.storage()
             .persistent()
