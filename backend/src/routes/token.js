@@ -16,6 +16,7 @@
 
 const { Router } = require('express');
 const logger = require('../logger');
+const { isValidStellarAddress } = require('../utils/stellar');
 
 const router = Router();
 const CONTRACT_ID = process.env.TOKEN_CONTRACT_ID || '';
@@ -76,6 +77,9 @@ router.post('/mint', contractIdMiddleware, async (req, res, next) => {
     const { to, amount } = req.body;
     if (!to || !amount) return res.status(400).json({ error: 'to and amount required' });
     if (Number(amount) <= 0) return res.status(400).json({ error: 'amount must be positive' });
+    if (!isValidStellarAddress(to)) {
+      return res.status(400).json({ error: 'to must be a valid Stellar address' });
+    }
     logger.info(`mint to=${to} amount=${amount}`);
     res.status(202).json({
       success: true,
@@ -91,6 +95,9 @@ router.post('/burn', contractIdMiddleware, async (req, res, next) => {
   try {
     const { from, amount } = req.body;
     if (!from || !amount) return res.status(400).json({ error: 'from and amount required' });
+    if (!isValidStellarAddress(from)) {
+      return res.status(400).json({ error: 'from must be a valid Stellar address' });
+    }
     res.status(202).json({
       success: true,
       message: 'Burn transaction ready.',
@@ -107,6 +114,12 @@ router.post('/transfer', contractIdMiddleware, async (req, res, next) => {
     if (!from || !to || !amount) {
       return res.status(400).json({ error: 'from, to and amount required' });
     }
+    if (!isValidStellarAddress(from)) {
+      return res.status(400).json({ error: 'from must be a valid Stellar address' });
+    }
+    if (!isValidStellarAddress(to)) {
+      return res.status(400).json({ error: 'to must be a valid Stellar address' });
+    }
     res.status(202).json({
       success: true,
       message: 'Transfer transaction ready.',
@@ -122,6 +135,12 @@ router.post('/approve', contractIdMiddleware, async (req, res, next) => {
     const { owner, spender, amount } = req.body;
     if (!owner || !spender || amount === undefined) {
       return res.status(400).json({ error: 'owner, spender and amount required' });
+    }
+    if (!isValidStellarAddress(owner)) {
+      return res.status(400).json({ error: 'owner must be a valid Stellar address' });
+    }
+    if (!isValidStellarAddress(spender)) {
+      return res.status(400).json({ error: 'spender must be a valid Stellar address' });
     }
     res.status(202).json({
       success: true,

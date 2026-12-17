@@ -16,6 +16,7 @@
 
 const { Router } = require('express');
 const logger = require('../logger');
+const { isValidStellarAddress } = require('../utils/stellar');
 
 const router = Router();
 const CONTRACT_ID = process.env.MULTISIG_CONTRACT_ID || '';
@@ -32,6 +33,9 @@ router.post('/proposal', contractIdMiddleware, async (req, res, next) => {
     const { proposer, description } = req.body;
     if (!proposer || !description) {
       return res.status(400).json({ error: 'proposer and description are required' });
+    }
+    if (!isValidStellarAddress(proposer)) {
+      return res.status(400).json({ error: 'proposer must be a valid Stellar address' });
     }
     logger.info(`submit proposal proposer=${proposer}`);
     res.status(202).json({
@@ -65,6 +69,9 @@ router.post('/confirm', contractIdMiddleware, async (req, res, next) => {
     if (!owner || !proposalId) {
       return res.status(400).json({ error: 'owner and proposalId are required' });
     }
+    if (!isValidStellarAddress(owner)) {
+      return res.status(400).json({ error: 'owner must be a valid Stellar address' });
+    }
     logger.info(`confirm proposal=${proposalId} owner=${owner}`);
     res.status(202).json({
       success: true,
@@ -81,6 +88,9 @@ router.post('/revoke-confirm', contractIdMiddleware, async (req, res, next) => {
     const { owner, proposalId } = req.body;
     if (!owner || !proposalId) {
       return res.status(400).json({ error: 'owner and proposalId are required' });
+    }
+    if (!isValidStellarAddress(owner)) {
+      return res.status(400).json({ error: 'owner must be a valid Stellar address' });
     }
     res.status(202).json({
       success: true,
@@ -112,6 +122,9 @@ router.post('/cancel', contractIdMiddleware, async (req, res, next) => {
     const { caller, proposalId } = req.body;
     if (!caller || !proposalId) {
       return res.status(400).json({ error: 'caller and proposalId are required' });
+    }
+    if (!isValidStellarAddress(caller)) {
+      return res.status(400).json({ error: 'caller must be a valid Stellar address' });
     }
     res.status(202).json({
       success: true,
