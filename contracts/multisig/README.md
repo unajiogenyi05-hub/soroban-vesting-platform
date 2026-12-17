@@ -191,6 +191,22 @@ extend TTL.
 
 ---
 
+### `is_executable(env, proposal_id: u64) -> bool`
+
+Returns `true` when `proposal_id` is `Pending` and its `confirmation_count`
+is at or above the current `threshold`.
+
+This is a convenience view: calling it avoids fetching both `get_proposal`
+and `get_threshold` and comparing them manually.
+
+Returns `false` for any `Executed` or `Cancelled` proposal.
+
+Read-only; does not extend TTL, no write footprint.
+
+**Panics:** `"not found"` — proposal ID does not exist
+
+---
+
 ### `extend_ttl(env)`
 
 Permissionless. Extends the contract instance TTL to `INSTANCE_BUMP_LEDGERS`

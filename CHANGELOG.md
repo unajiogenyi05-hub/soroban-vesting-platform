@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- contracts/multisig: `is_executable(env, proposal_id) -> bool` read-only view (#304). Returns `true` when a proposal is `Pending` and `confirmation_count >= threshold`. No write footprint. New tests: `test_is_executable_false_below_threshold`, `test_is_executable_true_at_threshold`, `test_is_executable_false_after_execute`.
+
 ### Added — 2026-10-15
 
 - contracts/vesting: `batch_create_schedule(env, params: Vec<CreateScheduleParams>) -> Vec<u64>`

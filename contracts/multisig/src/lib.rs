@@ -445,6 +445,26 @@ impl MultisigContract {
         owners.iter().any(|o| o == address)
     }
 
+    /// Returns `true` when `proposal_id` is `Pending` and its
+    /// `confirmation_count` is at or above the current `threshold`.
+    ///
+    /// This is a read-only convenience view: it has no write footprint and
+    /// does not extend any TTL.  Callers can use it to check executability
+    /// without fetching both the proposal and the threshold separately.
+    ///
+    /// Returns `false` for any non-`Pending` proposal (Executed or Cancelled).
+    ///
+    /// **Panics:** `"not found"` if `proposal_id` does not exist.
+    pub fn is_executable(env: Env, proposal_id: u64) -> bool {
+        let proposal: ProposalData = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Proposal(proposal_id))
+            .expect("not found");
+        let threshold: u32 = env.storage().instance().get(&THRESHOLD).unwrap_or(0);
+        proposal.status == ProposalStatus::Pending && proposal.confirmation_count >= threshold
+    }
+
     /// Extend the contract instance TTL to `INSTANCE_BUMP_LEDGERS`.
     ///
     /// This is a permissionless keep-alive for contracts that are only read
@@ -1313,5 +1333,62 @@ mod tests {
         ms.confirm(&o2, &id);
         ms.execute(&id);
         assert_eq!(ms.get_proposal(&id).status, ProposalStatus::Executed);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // is_executable() tests
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// is_executable returns false when confirmation_count < threshold.
+    #[test]
+    fn test_is_executable_false_below_threshold() {
+        let (env, contract_id, o1, _o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let stub_id = env.register(stub_token::StubToken, ());
+
+        let id = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "exec test"),
+        );
+        // 0 confirmations, threshold is 2 → not executable
+        assert!(!ms.is_executable(&id));
+    }
+
+    /// is_executable returns true when confirmation_count >= threshold.
+    #[test]
+    fn test_is_executable_true_at_threshold() {
+        let (env, contract_id, o1, o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let stub_id = env.register(stub_token::StubToken, ());
+
+        let id = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "exec test"),
+        );
+        ms.confirm(&o1, &id);
+        ms.confirm(&o2, &id);
+        // 2 confirmations, threshold is 2 → executable
+        assert!(ms.is_executable(&id));
+    }
+
+    /// is_executable returns false once a proposal is Executed.
+    #[test]
+    fn test_is_executable_false_after_execute() {
+        let (env, contract_id, o1, o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let stub_id = env.register(stub_token::StubToken, ());
+
+        let id = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "exec test"),
+        );
+        ms.confirm(&o1, &id);
+        ms.confirm(&o2, &id);
+        ms.execute(&id);
+        // Now Executed → not executable
+        assert!(!ms.is_executable(&id));
     }
 }
