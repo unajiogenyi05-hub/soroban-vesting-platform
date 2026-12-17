@@ -2726,6 +2726,113 @@ mod tests {
         assert!(!vesting.is_paused());
     }
 
+    // ── is_fully_vested ───────────────────────────────────────────────────────
+
+    /// is_fully_vested returns false before the vesting end time.
+    #[test]
+    fn test_is_fully_vested_false_before_end() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // Before end: not fully vested
+        assert!(!vesting.is_fully_vested(&id));
+
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        assert!(!vesting.is_fully_vested(&id));
+
+        // One second before end: still not fully vested
+        env.ledger().with_mut(|l| l.timestamp = start + 99);
+        assert!(!vesting.is_fully_vested(&id));
+    }
+
+    /// is_fully_vested returns true exactly at and after the vesting end time.
+    #[test]
+    fn test_is_fully_vested_true_at_and_after_end() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // Exactly at end
+        env.ledger().with_mut(|l| l.timestamp = start + 100);
+        assert!(vesting.is_fully_vested(&id));
+
+        // After end
+        env.ledger().with_mut(|l| l.timestamp = start + 200);
+        assert!(vesting.is_fully_vested(&id));
+    }
+
+    /// is_fully_vested returns true for a Completed schedule (fully claimed).
+    #[test]
+    fn test_is_fully_vested_true_for_completed_schedule() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // Claim everything → schedule becomes Completed
+        env.ledger().with_mut(|l| l.timestamp = start + 100);
+        vesting.claim(&id);
+        assert_eq!(vesting.get_schedule(&id).status, ScheduleStatus::Completed);
+
+        // is_fully_vested must still be true
+        assert!(vesting.is_fully_vested(&id));
+    }
+
+    /// is_fully_vested returns false before the cliff ends (nothing vested yet).
+    #[test]
+    fn test_is_fully_vested_false_before_cliff() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 25);
+        assert!(!vesting.is_fully_vested(&id));
+    }
+
     // ── events: create_schedule emits "created" ───────────────────────────────
 
     #[test]
