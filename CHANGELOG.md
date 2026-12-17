@@ -448,6 +448,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ever submitted; this is documented in both the function doc-comment and the
   README. Read-only; no write footprint.
 
+### Added — 2026-10-17
+
+- contracts/vesting/src/lib.rs: added `get_claimable_at(env, schedule_id, timestamp)
+  -> i128` view function (#312). Computes the claimable amount at any arbitrary
+  timestamp (past, present, or future) rather than only the current ledger time.
+  Uses the existing private `vested_amount` helper, so it shares the same
+  linear vesting formula. Read-only; no write footprint.
+
 ### Changed — 2026-10-16
 
 - .github/workflows/ci.yml: bumped `node-version` from `'20'` to `'24'` in the
