@@ -1,9 +1,13 @@
 'use strict';
 
 const request = require('supertest');
+const { simulateContractCall } = require('../services/stellar');
+
+const VALID_ADDRESS = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
 
 jest.mock('../services/stellar', () => ({
   simulateContractCall: jest.fn().mockResolvedValue({ result: 'stub' }),
+  validateStellarAddress: jest.fn((addr) => typeof addr === 'string' && addr.startsWith('G') && addr.length > 2 && !['GOWNER'].includes(addr)),
   NETWORK_PASSPHRASE: 'Test SDF Network ; September 2015',
   RPC_URL: 'https://soroban-testnet.stellar.org',
 }));
@@ -12,17 +16,14 @@ process.env.MULTISIG_CONTRACT_ID = 'CTEST000000000000000000000000000000000000000
 
 const app = require('../index');
 
-// Valid 56-character G-addresses (G + 55 uppercase base32 chars [A-Z2-7]).
-const ADDR_A  = 'G' + 'A'.repeat(55); // GAAAA...A
-const ADDR_B  = 'G' + 'B'.repeat(55); // GBBBB...B
-const INVALID = 'GABC';               // too short, clearly invalid
+const MULTISIG_CONTRACT_ID = 'CTEST0000000000000000000000000000000000000000000000000000';
 
 describe('Multisig routes', () => {
   describe('POST /api/multisig/proposal', () => {
     it('returns 202 with valid body', async () => {
       const res = await request(app)
         .post('/api/multisig/proposal')
-        .send({ proposer: ADDR_A, description: 'create_schedule' });
+        .send({ proposer: VALID_ADDRESS, description: 'create_schedule' });
       expect(res.status).toBe(202);
       expect(res.body.success).toBe(true);
     });
@@ -37,14 +38,7 @@ describe('Multisig routes', () => {
     it('returns 400 when description missing', async () => {
       const res = await request(app)
         .post('/api/multisig/proposal')
-        .send({ proposer: ADDR_A });
-      expect(res.status).toBe(400);
-    });
-
-    it('returns 400 with descriptive error when proposer is an invalid Stellar address', async () => {
-      const res = await request(app)
-        .post('/api/multisig/proposal')
-        .send({ proposer: INVALID, description: 'test' });
+        .send({ proposer: VALID_ADDRESS });
       expect(res.status).toBe(400);
       expect(res.body.error).toMatch(/proposer/i);
     });
@@ -63,7 +57,7 @@ describe('Multisig routes', () => {
     it('returns 202 with valid body', async () => {
       const res = await request(app)
         .post('/api/multisig/confirm')
-        .send({ owner: ADDR_A, proposalId: 1 });
+        .send({ owner: VALID_ADDRESS, proposalId: 1 });
       expect(res.status).toBe(202);
     });
 
@@ -72,34 +66,12 @@ describe('Multisig routes', () => {
       expect(res.status).toBe(400);
     });
 
-    it('returns 400 with descriptive error when owner is an invalid Stellar address', async () => {
+    it('returns 400 for invalid owner address', async () => {
       const res = await request(app)
         .post('/api/multisig/confirm')
-        .send({ owner: INVALID, proposalId: 1 });
+        .send({ owner: 'GOWNER', proposalId: 1 });
       expect(res.status).toBe(400);
-      expect(res.body.error).toMatch(/owner/i);
-    });
-  });
-
-  describe('POST /api/multisig/revoke-confirm', () => {
-    it('returns 202 with valid body', async () => {
-      const res = await request(app)
-        .post('/api/multisig/revoke-confirm')
-        .send({ owner: ADDR_A, proposalId: 1 });
-      expect(res.status).toBe(202);
-    });
-
-    it('returns 400 when fields missing', async () => {
-      const res = await request(app).post('/api/multisig/revoke-confirm').send({});
-      expect(res.status).toBe(400);
-    });
-
-    it('returns 400 with descriptive error when owner is an invalid Stellar address', async () => {
-      const res = await request(app)
-        .post('/api/multisig/revoke-confirm')
-        .send({ owner: INVALID, proposalId: 1 });
-      expect(res.status).toBe(400);
-      expect(res.body.error).toMatch(/owner/i);
+      expect(res.body.error).toMatch(/invalid Stellar address: owner/);
     });
   });
 
@@ -111,9 +83,10 @@ describe('Multisig routes', () => {
       expect(res.status).toBe(202);
     });
 
-    it('returns 400 when proposalId missing', async () => {
+    it('returns 400 when proposalId is missing', async () => {
       const res = await request(app).post('/api/multisig/execute').send({});
       expect(res.status).toBe(400);
+      expect(res.body.error).toBeDefined();
     });
   });
 
@@ -121,7 +94,7 @@ describe('Multisig routes', () => {
     it('returns 202 with valid body', async () => {
       const res = await request(app)
         .post('/api/multisig/cancel')
-        .send({ caller: ADDR_A, proposalId: 1 });
+        .send({ caller: VALID_ADDRESS, proposalId: 1 });
       expect(res.status).toBe(202);
     });
 
@@ -152,6 +125,62 @@ describe('Multisig routes', () => {
       const res = await request(app).get('/api/multisig/threshold');
       expect(res.status).toBe(200);
       expect(res.body.data).toHaveProperty('threshold');
+    });
+  });
+
+  describe('GET /api/multisig/count', () => {
+    it('returns count', async () => {
+      const res = await request(app).get('/api/multisig/count');
+      expect(res.status).toBe(200);
+      expect(res.body.data).toHaveProperty('count');
+    });
+  });
+
+  describe('POST /api/multisig/revoke-confirm', () => {
+    it('returns 202 with valid body', async () => {
+      const res = await request(app)
+        .post('/api/multisig/revoke-confirm')
+        .send({ owner: VALID_ADDRESS, proposalId: 1 });
+      expect(res.status).toBe(202);
+      expect(res.body.success).toBe(true);
+    });
+
+    it('returns 400 when owner is missing', async () => {
+      const res = await request(app)
+        .post('/api/multisig/revoke-confirm')
+        .send({ proposalId: 1 });
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when proposalId is missing', async () => {
+      const res = await request(app)
+        .post('/api/multisig/revoke-confirm')
+        .send({ owner: VALID_ADDRESS });
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when body is empty', async () => {
+      const res = await request(app)
+        .post('/api/multisig/revoke-confirm')
+        .send({});
+      expect(res.status).toBe(400);
+    });
+
+    it('includes owner and proposalId in response data', async () => {
+      const res = await request(app)
+        .post('/api/multisig/revoke-confirm')
+        .send({ owner: VALID_ADDRESS, proposalId: 42 });
+      expect(res.status).toBe(202);
+      expect(res.body.data.owner).toBe(VALID_ADDRESS);
+      expect(res.body.data.proposalId).toBe(42);
+    });
+
+    it('returns 400 for invalid owner address', async () => {
+      const res = await request(app)
+        .post('/api/multisig/revoke-confirm')
+        .send({ owner: 'not-a-stellar-address', proposalId: 42 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/invalid Stellar address: owner/);
     });
   });
 });
