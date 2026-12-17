@@ -788,9 +788,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- docs/security-architecture.md (#303). Comprehensive security reference covering: (1) trust boundaries and caller roles; (2) per-function authorization tables for all three contracts; (3) CEI pattern documentation for `claim`, `revoke`, and multisig `execute`; (4) integer overflow guard reference; (5) known limitations (no formal verification, unaudited, unbounded beneficiary list, floor-division rounding, no upgrade mechanism). Linked from SECURITY.md and README.md.
-
-- contracts/multisig: `is_executable(env, proposal_id) -> bool` read-only view (#304). Returns `true` when a proposal is `Pending` and `confirmation_count >= threshold`. No write footprint. New tests: `test_is_executable_false_below_threshold`, `test_is_executable_true_at_threshold`, `test_is_executable_false_after_execute`.
+- contracts/multisig: `get_confirmations(env, proposal_id) -> Vec<Address>` read-only view (#305). Returns all owner addresses that have confirmed a proposal. No write footprint. New tests: `test_get_confirmations_empty`, `test_get_confirmations_subset`, `test_get_confirmations_after_revoke`.
 
 ### Added — 2026-10-15
 
