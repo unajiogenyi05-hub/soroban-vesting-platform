@@ -148,6 +148,19 @@ Returns 0 if nothing is claimable. Read-only; does not extend TTL.
 
 ---
 
+### `time_until_fully_vested(env, schedule_id: u64) -> u64`
+
+Returns the number of seconds remaining until linear vesting completes
+(`start_time + total_duration - now`), or 0 if the schedule is already
+fully vested. Pairs with `time_until_cliff` for full UI countdown support.
+Read-only; does not extend TTL.
+
+Both the addition and subtraction saturate, so overflow is impossible.
+
+**Panics:** `"schedule not found"`
+
+---
+
 ### `get_beneficiary_schedules(env, beneficiary: Address) -> Vec<u64>`
 
 Returns the list of schedule IDs for a beneficiary. Returns an empty vector

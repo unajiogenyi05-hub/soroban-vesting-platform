@@ -344,6 +344,20 @@ impl VestingContract {
         (Self::vested_amount(&schedule, now) - schedule.claimed_amount).max(0)
     }
 
+    /// Returns the seconds remaining until linear vesting completes
+    /// (`start_time + total_duration`), or 0 if the schedule is fully vested.
+    /// Read-only; does not extend TTL.
+    pub fn time_until_fully_vested(env: Env, schedule_id: u64) -> u64 {
+        let schedule: VestingSchedule = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Schedule(schedule_id))
+            .unwrap_or_else(|| panic_with_error!(&env, VestingError::ScheduleNotFound));
+        let now = env.ledger().timestamp();
+        let end = schedule.start_time.saturating_add(schedule.total_duration);
+        end.saturating_sub(now)
+    }
+
     pub fn get_beneficiary_schedules(env: Env, beneficiary: Address) -> Vec<u64> {
         env.storage()
             .persistent()
@@ -770,6 +784,105 @@ mod tests {
         assert_eq!(sched.status, ScheduleStatus::Completed);
     }
 
+    // ── time_until_fully_vested view ──────────────────────────────────────────
+
+    /// Before the end of the schedule the view returns the exact seconds left.
+    #[test]
+    fn test_time_until_fully_vested_nonzero_before_end() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 30);
+        assert_eq!(vesting.time_until_fully_vested(&id), 70);
+    }
+
+    /// Exactly at the end of the schedule the countdown reads 0.
+    #[test]
+    fn test_time_until_fully_vested_zero_at_end() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 100);
+        assert_eq!(vesting.time_until_fully_vested(&id), 0);
+    }
+
+    /// Well past the end the view stays 0.
+    #[test]
+    fn test_time_until_fully_vested_zero_after_end() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 300);
+        assert_eq!(vesting.time_until_fully_vested(&id), 0);
+    }
+
+    /// Counts down from the start, not from the cliff.
+    #[test]
+    fn test_time_until_fully_vested_counts_from_start() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 60,
+            total_duration: 100,
+        });
+
+        // Immediately after creation the whole duration is still ahead.
+        assert_eq!(vesting.time_until_fully_vested(&id), 100);
+    }
+
+    /// A missing schedule panics with ScheduleNotFound, like the other getters.
+    #[test]
+    #[should_panic(expected = "Error(Contract, #6)")]
+    fn test_time_until_fully_vested_missing_schedule_panics() {
+        let (env, vesting_id, _admin, _beneficiary, _funder) = setup();
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        vesting.time_until_fully_vested(&999);
+    }
+
     // ── revoke returns unvested tokens; vested-but-unclaimed go to beneficiary
 
     #[test]
@@ -1125,7 +1238,7 @@ mod tests {
     //  - balances sum to total_amount (conservation)
     #[test]
     fn test_revoke_cei_state_and_balances() {
-        let (env, vesting_id, admin, beneficiary, funder) = setup();
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 120_000);
         let vesting = VestingContractClient::new(&env, &vesting_id);
         let treasury = Address::generate(&env);

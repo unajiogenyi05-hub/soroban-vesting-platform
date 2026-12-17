@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — 2026-12-17
+
+- contracts/vesting: `time_until_fully_vested(env, schedule_id: u64) -> u64`
+  (#309). Read-only view returning the seconds remaining until a schedule
+  completes linear vesting, computed as `(start_time + total_duration) - now`
+  with saturating arithmetic, and returning 0 once the schedule is fully
+  vested. Counts down from the vesting start, not from the cliff. Pairs with
+  `time_until_cliff` so UIs can render both countdowns without recomputing
+  from raw schedule fields. Does not write storage or extend any TTL. Panics
+  with `VestingError::ScheduleNotFound` for unknown IDs. New tests in
+  `contracts/vesting/src/lib.rs`:
+  `test_time_until_fully_vested_nonzero_before_end`,
+  `test_time_until_fully_vested_zero_at_end`,
+  `test_time_until_fully_vested_zero_after_end`,
+  `test_time_until_fully_vested_counts_from_start`,
+  `test_time_until_fully_vested_missing_schedule_panics`.
+
 ### Added — 2026-10-15
 
 - contracts/vesting: `batch_create_schedule(env, params: Vec<CreateScheduleParams>) -> Vec<u64>`
