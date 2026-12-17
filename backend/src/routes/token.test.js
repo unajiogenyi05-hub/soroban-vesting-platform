@@ -16,6 +16,7 @@ const mockSimulate = jest.fn().mockResolvedValue({
 
 jest.mock('../services/stellar', () => ({
   simulateContractCall: mockSimulate,
+  validateStellarAddress: jest.fn((addr) => typeof addr === 'string' && addr.startsWith('G') && !['not-a-stellar-address', 'GABC123'].includes(addr)),
   NETWORK_PASSPHRASE: 'Test SDF Network ; September 2015',
   RPC_URL: 'https://soroban-testnet.stellar.org',
 }));
@@ -56,12 +57,67 @@ describe('Token routes', () => {
 
   // ── info ────────────────────────────────────────────────────────────────────
 
-  describe('GET /api/token/info', () => {
-    it('returns token info stub', async () => {
+  describe('GET /api/token/info — stub fallback', () => {
+    beforeEach(() => { delete process.env.SOURCE_SECRET_KEY; });
+
+    it('returns stub token info when SOURCE_SECRET_KEY is absent', async () => {
       const res = await request(app).get('/api/token/info');
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data).toHaveProperty('symbol');
+      expect(res.body.data.name).toBe('Vesting Token');
+      expect(res.body.data.symbol).toBe('VEST');
+      expect(res.body.data.decimals).toBe(7);
+      expect(res.body.data.totalSupply).toBe(0);
+      expect(res.body.data).toHaveProperty('note');
+      expect(mockSimulate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('GET /api/token/info — live call', () => {
+    beforeEach(() => {
+      process.env.SOURCE_SECRET_KEY = 'SDQFQ4RQMKL7K73TKA3Z6IUXWTUY3XMLHYQH7G4MREIOAG6GZFGIKORJ';
+    });
+    afterEach(() => { delete process.env.SOURCE_SECRET_KEY; });
+
+    it('calls simulateContractCall four times in parallel and merges results', async () => {
+      const { scValToNative } = require('@stellar/stellar-sdk');
+      // Four sequential mockReturnValueOnce calls cover name, symbol, decimals, total_supply
+      scValToNative
+        .mockReturnValueOnce('Live Token')
+        .mockReturnValueOnce('LVT')
+        .mockReturnValueOnce(BigInt(7))
+        .mockReturnValueOnce(BigInt(500000));
+
+      const res = await request(app).get('/api/token/info');
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.name).toBe('Live Token');
+      expect(res.body.data.symbol).toBe('LVT');
+      expect(res.body.data.decimals).toBe(7);
+      expect(res.body.data.totalSupply).toBe('500000');
+      expect(res.body.data.contractId).toBe(process.env.TOKEN_CONTRACT_ID);
+      expect(res.body.data).not.toHaveProperty('note');
+      expect(mockSimulate).toHaveBeenCalledTimes(4);
+      expect(mockSimulate).toHaveBeenCalledWith(expect.objectContaining({ method: 'name' }));
+      expect(mockSimulate).toHaveBeenCalledWith(expect.objectContaining({ method: 'symbol' }));
+      expect(mockSimulate).toHaveBeenCalledWith(expect.objectContaining({ method: 'decimals' }));
+      expect(mockSimulate).toHaveBeenCalledWith(expect.objectContaining({ method: 'total_supply' }));
+    });
+
+    it('propagates errors from any simulateContractCall to the error handler', async () => {
+      mockSimulate.mockRejectedValueOnce(new Error('RPC error'));
+      const res = await request(app).get('/api/token/info');
+      expect(res.status).toBe(500);
+    });
+
+    it('returns token info stub shape with name, symbol, decimals, and totalSupply', async () => {
+      const res = await request(app).get('/api/token/info');
+      expect(res.status).toBe(200);
+      expect(res.body.data).toHaveProperty('name');
+      expect(res.body.data).toHaveProperty('symbol');
+      expect(res.body.data).toHaveProperty('decimals');
+      expect(res.body.data).toHaveProperty('totalSupply');
     });
   });
 
@@ -81,6 +137,15 @@ describe('Token routes', () => {
       delete process.env.SOURCE_SECRET_KEY;
       const res = await request(app).get(`/api/token/balance/${VALID_ADDR}`);
       expect(res.body.data).toHaveProperty('note');
+    });
+
+    it('returns 200 with data.address and data.balance fields', async () => {
+      delete process.env.SOURCE_SECRET_KEY;
+      const res = await request(app).get(`/api/token/balance/${VALID_ADDR}`);
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data).toHaveProperty('address', VALID_ADDR);
+      expect(res.body.data).toHaveProperty('balance');
     });
   });
 
@@ -128,13 +193,31 @@ describe('Token routes', () => {
   // ── allowance ───────────────────────────────────────────────────────────────
 
   describe('GET /api/token/allowance', () => {
-    it('returns allowance stub with owner and spender', async () => {
-      const res = await request(app).get('/api/token/allowance?owner=GABC&spender=GDEF');
+    it('returns 200 with allowance field when owner and spender are provided', async () => {
+      const res = await request(app).get(
+        '/api/token/allowance?owner=GABC&spender=GDEF'
+      );
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
+      expect(res.body.data).toHaveProperty('allowance');
+      expect(typeof res.body.data.allowance).toBe('number');
+      expect(res.body.data.owner).toBe('GABC');
+      expect(res.body.data.spender).toBe('GDEF');
     });
 
-    it('returns 400 when query params missing', async () => {
+    it('returns 400 when owner param is missing', async () => {
+      const res = await request(app).get('/api/token/allowance?spender=GDEF');
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBeDefined();
+    });
+
+    it('returns 400 when spender param is missing', async () => {
+      const res = await request(app).get('/api/token/allowance?owner=GABC');
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBeDefined();
+    });
+
+    it('returns 400 when both query params missing', async () => {
       const res = await request(app).get('/api/token/allowance');
       expect(res.status).toBe(400);
     });
@@ -144,7 +227,7 @@ describe('Token routes', () => {
 
   describe('POST /api/token/mint', () => {
     it('returns 202 with valid body', async () => {
-      const res = await request(app).post('/api/token/mint').send({ to: 'GABC', amount: 1000 });
+      const res = await request(app).post('/api/token/mint').send({ to: ADDR_A, amount: 1000 });
       expect(res.status).toBe(202);
       expect(res.body.success).toBe(true);
     });
@@ -155,8 +238,39 @@ describe('Token routes', () => {
     });
 
     it('returns 400 when amount is zero or negative', async () => {
-      const res = await request(app).post('/api/token/mint').send({ to: 'GABC', amount: 0 });
+      const res = await request(app).post('/api/token/mint').send({ to: ADDR_A, amount: 0 });
       expect(res.status).toBe(400);
+    });
+
+    it('returns 400 with descriptive error when to is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/token/mint')
+        .send({ to: INVALID, amount: 1000 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/to/i);
+    });
+  });
+
+  describe('POST /api/token/burn', () => {
+    it('returns 202 with valid body', async () => {
+      const res = await request(app)
+        .post('/api/token/burn')
+        .send({ from: ADDR_A, amount: 500 });
+      expect(res.status).toBe(202);
+      expect(res.body.success).toBe(true);
+    });
+
+    it('returns 400 when fields missing', async () => {
+      const res = await request(app).post('/api/token/burn').send({});
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 with descriptive error when from is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/token/burn')
+        .send({ from: INVALID, amount: 500 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/from/i);
     });
   });
 
@@ -166,13 +280,31 @@ describe('Token routes', () => {
     it('returns 202 with valid body', async () => {
       const res = await request(app)
         .post('/api/token/transfer')
-        .send({ from: 'GABC', to: 'GDEF', amount: 500 });
+        .send({ from: ADDR_A, to: ADDR_B, amount: 500 });
       expect(res.status).toBe(202);
     });
 
     it('returns 400 when fields missing', async () => {
-      const res = await request(app).post('/api/token/transfer').send({ from: 'GABC' });
+      const res = await request(app)
+        .post('/api/token/transfer')
+        .send({ from: ADDR_A });
       expect(res.status).toBe(400);
+    });
+
+    it('returns 400 with descriptive error when from is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/token/transfer')
+        .send({ from: INVALID, to: ADDR_B, amount: 500 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/from/i);
+    });
+
+    it('returns 400 with descriptive error when to is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/token/transfer')
+        .send({ from: ADDR_A, to: INVALID, amount: 500 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/to/i);
     });
   });
 
@@ -182,13 +314,73 @@ describe('Token routes', () => {
     it('returns 202 with valid body', async () => {
       const res = await request(app)
         .post('/api/token/approve')
-        .send({ owner: 'GABC', spender: 'GDEF', amount: 1000 });
+        .send({ owner: ADDR_A, spender: ADDR_B, amount: 1000 });
       expect(res.status).toBe(202);
     });
 
     it('returns 400 when fields missing', async () => {
       const res = await request(app).post('/api/token/approve').send({});
       expect(res.status).toBe(400);
+    });
+
+    it('returns 400 with descriptive error when owner is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/token/approve')
+        .send({ owner: INVALID, spender: ADDR_B, amount: 1000 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/owner/i);
+    });
+
+    it('returns 400 with descriptive error when spender is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/token/approve')
+        .send({ owner: ADDR_A, spender: INVALID, amount: 1000 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/spender/i);
+    });
+  });
+
+  // ── burn ─────────────────────────────────────────────────────────────────
+
+  describe('POST /api/token/burn', () => {
+    it('returns 202 with valid body', async () => {
+      const res = await request(app)
+        .post('/api/token/burn')
+        .send({ from: 'GABC', amount: 500 });
+      expect(res.status).toBe(202);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data).toHaveProperty('from', 'GABC');
+      expect(res.body.data).toHaveProperty('amount', 500);
+    });
+
+    it('returns 400 when from is missing', async () => {
+      const res = await request(app)
+        .post('/api/token/burn')
+        .send({ amount: 500 });
+      expect(res.status).toBe(400);
+      expect(res.body).toHaveProperty('error');
+    });
+
+    it('returns 400 when amount is missing', async () => {
+      const res = await request(app)
+        .post('/api/token/burn')
+        .send({ from: 'GABC' });
+      expect(res.status).toBe(400);
+      expect(res.body).toHaveProperty('error');
+    });
+
+    it('returns 400 when amount is zero or negative', async () => {
+      const resZero = await request(app)
+        .post('/api/token/burn')
+        .send({ from: 'GABC', amount: 0 });
+      expect(resZero.status).toBe(400);
+      expect(resZero.body).toHaveProperty('error');
+
+      const resNegative = await request(app)
+        .post('/api/token/burn')
+        .send({ from: 'GABC', amount: -100 });
+      expect(resNegative.status).toBe(400);
+      expect(resNegative.body).toHaveProperty('error');
     });
   });
 
