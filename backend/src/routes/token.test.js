@@ -227,7 +227,7 @@ describe('Token routes', () => {
 
   describe('POST /api/token/mint', () => {
     it('returns 202 with valid body', async () => {
-      const res = await request(app).post('/api/token/mint').send({ to: 'GABC', amount: 1000 });
+      const res = await request(app).post('/api/token/mint').send({ to: ADDR_A, amount: 1000 });
       expect(res.status).toBe(202);
       expect(res.body.success).toBe(true);
     });
@@ -238,8 +238,39 @@ describe('Token routes', () => {
     });
 
     it('returns 400 when amount is zero or negative', async () => {
-      const res = await request(app).post('/api/token/mint').send({ to: 'GABC', amount: 0 });
+      const res = await request(app).post('/api/token/mint').send({ to: ADDR_A, amount: 0 });
       expect(res.status).toBe(400);
+    });
+
+    it('returns 400 with descriptive error when to is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/token/mint')
+        .send({ to: INVALID, amount: 1000 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/to/i);
+    });
+  });
+
+  describe('POST /api/token/burn', () => {
+    it('returns 202 with valid body', async () => {
+      const res = await request(app)
+        .post('/api/token/burn')
+        .send({ from: ADDR_A, amount: 500 });
+      expect(res.status).toBe(202);
+      expect(res.body.success).toBe(true);
+    });
+
+    it('returns 400 when fields missing', async () => {
+      const res = await request(app).post('/api/token/burn').send({});
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 with descriptive error when from is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/token/burn')
+        .send({ from: INVALID, amount: 500 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/from/i);
     });
   });
 
@@ -249,13 +280,31 @@ describe('Token routes', () => {
     it('returns 202 with valid body', async () => {
       const res = await request(app)
         .post('/api/token/transfer')
-        .send({ from: 'GABC', to: 'GDEF', amount: 500 });
+        .send({ from: ADDR_A, to: ADDR_B, amount: 500 });
       expect(res.status).toBe(202);
     });
 
     it('returns 400 when fields missing', async () => {
-      const res = await request(app).post('/api/token/transfer').send({ from: 'GABC' });
+      const res = await request(app)
+        .post('/api/token/transfer')
+        .send({ from: ADDR_A });
       expect(res.status).toBe(400);
+    });
+
+    it('returns 400 with descriptive error when from is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/token/transfer')
+        .send({ from: INVALID, to: ADDR_B, amount: 500 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/from/i);
+    });
+
+    it('returns 400 with descriptive error when to is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/token/transfer')
+        .send({ from: ADDR_A, to: INVALID, amount: 500 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/to/i);
     });
   });
 
@@ -265,13 +314,29 @@ describe('Token routes', () => {
     it('returns 202 with valid body', async () => {
       const res = await request(app)
         .post('/api/token/approve')
-        .send({ owner: 'GABC', spender: 'GDEF', amount: 1000 });
+        .send({ owner: ADDR_A, spender: ADDR_B, amount: 1000 });
       expect(res.status).toBe(202);
     });
 
     it('returns 400 when fields missing', async () => {
       const res = await request(app).post('/api/token/approve').send({});
       expect(res.status).toBe(400);
+    });
+
+    it('returns 400 with descriptive error when owner is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/token/approve')
+        .send({ owner: INVALID, spender: ADDR_B, amount: 1000 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/owner/i);
+    });
+
+    it('returns 400 with descriptive error when spender is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/token/approve')
+        .send({ owner: ADDR_A, spender: INVALID, amount: 1000 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/spender/i);
     });
   });
 

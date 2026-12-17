@@ -18,6 +18,7 @@ const { Router } = require('express');
 const { Keypair, nativeToScVal, scValToNative } = require('@stellar/stellar-sdk');
 const { simulateContractCall, validateStellarAddress } = require('../services/stellar');
 const logger = require('../logger');
+const { isValidStellarAddress } = require('../utils/stellar');
 
 const router = Router();
 const contractIdMiddleware = require('../middleware/contractId')(
@@ -159,6 +160,9 @@ router.post('/mint', contractIdMiddleware, async (req, res, next) => {
     if (!to || !amount) return res.status(400).json({ error: 'to and amount required' });
     if (rejectInvalidAddress(res, 'to', to)) return;
     if (Number(amount) <= 0) return res.status(400).json({ error: 'amount must be positive' });
+    if (!isValidStellarAddress(to)) {
+      return res.status(400).json({ error: 'to must be a valid Stellar address' });
+    }
     logger.info(`mint to=${to} amount=${amount}`);
     res.status(202).json({
       success: true,

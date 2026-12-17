@@ -59,6 +59,13 @@ process.env.VESTING_CONTRACT_ID = 'CTEST0000000000000000000000000000000000000000
 
 const app = require('../index');
 
+// Valid 56-character G-addresses (G + 55 uppercase base32 chars [A-Z2-7]).
+const ADDR_FROM        = 'G' + 'A'.repeat(55); // GAAAA...A
+const ADDR_BENEFICIARY = 'G' + 'B'.repeat(55); // GBBBB...B
+const ADDR_TOKEN       = 'G' + 'C'.repeat(55); // GCCCC...C
+const ADDR_RECIPIENT   = 'G' + 'D'.repeat(55); // GDDDD...D
+const INVALID_ADDR     = 'GABC';               // too short, clearly invalid
+
 describe('Vesting routes', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -287,6 +294,14 @@ describe('Vesting routes', () => {
         .send({ scheduleId: 1 });
       expect(res.status).toBe(400);
     });
+
+    it('returns 400 with descriptive error when beneficiary is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/vesting/claim')
+        .send({ scheduleId: 1, beneficiary: INVALID_ADDR });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/beneficiary/i);
+    });
   });
 
   // ── POST /revoke ───────────────────────────────────────────────────────────
@@ -311,6 +326,14 @@ describe('Vesting routes', () => {
       const res = await request(app).post('/api/vesting/revoke').send({});
       expect(res.status).toBe(400);
     });
+
+    it('returns 400 with descriptive error when recipient is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/vesting/revoke')
+        .send({ scheduleId: 1, recipient: INVALID_ADDR });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/recipient/i);
+    });
   });
 
   // ── POST /pause & /unpause ─────────────────────────────────────────────────
@@ -333,7 +356,7 @@ describe('Vesting routes', () => {
       const res = await request(app).get(`/api/vesting/beneficiary/${addr}`);
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
-      expect(res.body.data.beneficiary).toBe(addr);
+      expect(res.body.data.beneficiary).toBe(ADDR_BENEFICIARY);
     });
 
     it('returns scheduleIds as an empty array by default', async () => {
@@ -354,7 +377,7 @@ describe('Vesting routes', () => {
       const addr = 'GDEF456789012345678901234567890123456789012345678901234567';
       const res = await request(app).get(`/api/vesting/beneficiary/${addr}`);
       expect(res.status).toBe(200);
-      expect(res.body.data.beneficiary).toBe(addr);
+      expect(res.body.data.beneficiary).toBe(ADDR_FROM);
     });
 
     it('returns 400 when contractId is missing from env and not supplied', async () => {
