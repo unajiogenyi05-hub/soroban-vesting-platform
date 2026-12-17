@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — 2026-10-18
+
+- .env.example: `STELLAR_RPC_URL` entry with a purpose description and
+  default (#316).  The variable is read by `backend/src/services/stellar.js`
+  (`process.env.STELLAR_RPC_URL || 'https://soroban-testnet.stellar.org'`)
+  to build the Soroban RPC server used for account loads, transaction
+  simulation and submission, but it had no `.env.example` entry.  The new
+  comment documents that the variable is optional, states the Testnet
+  fallback default, and explains when to set it (custom routing, higher rate
+  limits, or a network other than Testnet).  The README "Backend API — live
+  data note" env block now lists `STELLAR_RPC_URL` alongside the contract
+  IDs and signing key.
+
+- CI baseline fixes so this PR's fmt/clippy/test jobs are green:
+  `cargo fmt --all` applied to four over-long `assert_eq!` lines in
+  `contracts/multisig/src/lib.rs` (main currently fails
+  `cargo fmt --all -- --check` with the stable-toolchain rustfmt CI uses),
+  and `contracts/token/src/lib.rs`
+  `test_constructor_rejects_decimals_too_large` now expects
+  `Error(Context, InvalidAction)` — the panic surface `env.register` raises
+  under soroban-sdk 27 testutils when the constructor fails with
+  `TokenError::DecimalsTooLarge` (code 1).  Neither contract's behavior
+  changes.
+
 ### Added — 2026-10-17
 
 - contracts/vesting/README.md: "Panic conditions" reference table (#91).

@@ -423,7 +423,12 @@ VESTING_CONTRACT_ID=<deployed vesting contract ID>
 TOKEN_CONTRACT_ID=<deployed token contract ID>
 MULTISIG_CONTRACT_ID=<deployed multisig contract ID>
 SOURCE_SECRET_KEY=<Stellar secret key for transaction signing>
+STELLAR_RPC_URL=<optional custom Soroban RPC endpoint>
 ```
+
+`STELLAR_RPC_URL` is optional: the backend falls back to
+`https://soroban-testnet.stellar.org` when it is unset (see
+`.env.example`).
 
 Without these values the API returns documented stub responses so the frontend
 can be developed independently of a live deployment.
