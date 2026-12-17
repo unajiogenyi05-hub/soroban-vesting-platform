@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — 2026-12-17
+
+- contracts/vesting: `total_claimed_for_beneficiary(env, beneficiary:
+  Address) -> i128` (#310). Read-only aggregate view returning the sum of
+  `claimed_amount` across all schedules of a beneficiary, whatever their
+  status (`Active`, `Completed`, or `Revoked`), for tax and reporting
+  integrations. Replaces the client-side pattern of loading every ID from
+  `get_beneficiary_schedules()` and summing `claimed_amount` manually.
+  Returns 0 for beneficiaries without schedules. Pure read: no storage
+  writes and no TTL bumps. Exported without the usual `get_` prefix because
+  Soroban caps contract function names at 32 characters
+  (`get_total_claimed_for_beneficiary` is 33). New tests in
+  `contracts/vesting/src/lib.rs`:
+  `test_get_total_claimed_new_beneficiary_is_zero`,
+  `test_get_total_claimed_zero_before_any_claim`,
+  `test_get_total_claimed_sums_across_schedules`,
+  `test_get_total_claimed_counts_completed_and_revoked`,
+  `test_get_total_claimed_is_per_beneficiary`.
+
 ### Added — 2026-10-15
 
 - contracts/vesting: `batch_create_schedule(env, params: Vec<CreateScheduleParams>) -> Vec<u64>`

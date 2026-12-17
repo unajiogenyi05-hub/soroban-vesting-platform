@@ -351,6 +351,36 @@ impl VestingContract {
             .unwrap_or(Vec::new(&env))
     }
 
+    /// Returns the total tokens the beneficiary has claimed across all of
+    /// their schedules, whatever their status (`Active`, `Completed`, or
+    /// `Revoked`). Useful for tax and reporting integrations. Read-only;
+    /// does not extend TTL.
+    ///
+    /// Note: exported as `total_claimed_for_beneficiary` because Soroban caps
+    /// contract function names at 32 characters.
+    pub fn total_claimed_for_beneficiary(env: Env, beneficiary: Address) -> i128 {
+        let ids: Vec<u64> = env
+            .storage()
+            .persistent()
+            .get(&DataKey::BeneficiarySchedules(beneficiary))
+            .unwrap_or(Vec::new(&env));
+
+        let mut total: i128 = 0;
+        for id in ids.iter() {
+            // A schedule listed under a beneficiary always exists in storage,
+            // but skipping defensively keeps the aggregate correct even if an
+            // entry were ever archived or removed.
+            if let Some(schedule) = env
+                .storage()
+                .persistent()
+                .get::<DataKey, VestingSchedule>(&DataKey::Schedule(id))
+            {
+                total += schedule.claimed_amount;
+            }
+        }
+        total
+    }
+
     pub fn get_admin(env: Env) -> Address {
         env.storage()
             .instance()
@@ -1091,6 +1121,169 @@ mod tests {
         assert_eq!(ids.get(2).unwrap(), id3);
     }
 
+    // ── total_claimed_for_beneficiary view ────────────────────────────────
+
+    /// A beneficiary with no schedules has claimed nothing.
+    #[test]
+    fn test_get_total_claimed_new_beneficiary_is_zero() {
+        let (env, vesting_id, _admin, _beneficiary, _funder) = setup();
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let stranger = Address::generate(&env);
+        assert_eq!(vesting.get_beneficiary_schedules(&stranger).len(), 0);
+        assert_eq!(vesting.total_claimed_for_beneficiary(&stranger), 0);
+    }
+
+    /// Schedules exist but nothing has been claimed yet: the total is 0.
+    #[test]
+    fn test_get_total_claimed_zero_before_any_claim() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 300_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        for total in [100_000i128, 200_000] {
+            vesting.create_schedule(&CreateScheduleParams {
+                from: funder.clone(),
+                beneficiary: beneficiary.clone(),
+                token_address: token.clone(),
+                total_amount: total,
+                start_time: start,
+                cliff_duration: 0,
+                total_duration: 100,
+            });
+        }
+
+        assert_eq!(vesting.get_beneficiary_schedules(&beneficiary).len(), 2);
+        assert_eq!(vesting.total_claimed_for_beneficiary(&beneficiary), 0);
+    }
+
+    /// The view sums claimed_amount across every schedule of the beneficiary.
+    #[test]
+    fn test_get_total_claimed_sums_across_schedules() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 300_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id1 = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token.clone(),
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+        let id2 = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token.clone(),
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 200,
+        });
+        // A schedule that is never claimed must not contribute to the sum.
+        vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token.clone(),
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 300,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 300);
+        assert_eq!(vesting.claim(&id1), 100_000);
+        assert_eq!(vesting.claim(&id2), 100_000);
+
+        assert_eq!(vesting.total_claimed_for_beneficiary(&beneficiary), 200_000);
+    }
+
+    /// Completed and Revoked schedules still count towards the aggregate.
+    #[test]
+    fn test_get_total_claimed_counts_completed_and_revoked() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 200_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let treasury = Address::generate(&env);
+        let start = env.ledger().timestamp();
+
+        let id_completed = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token.clone(),
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+        let id_revoked = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token.clone(),
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 200,
+        });
+
+        // Completed: claim the fully vested first schedule.
+        env.ledger().with_mut(|l| l.timestamp = start + 100);
+        vesting.claim(&id_completed);
+        assert_eq!(
+            vesting.get_schedule(&id_completed).status,
+            ScheduleStatus::Completed
+        );
+
+        // Revoked: claim half of the second schedule, then revoke it.
+        assert_eq!(vesting.claim(&id_revoked), 50_000);
+        vesting.revoke(&id_revoked, &treasury);
+        assert_eq!(
+            vesting.get_schedule(&id_revoked).status,
+            ScheduleStatus::Revoked
+        );
+
+        assert_eq!(vesting.total_claimed_for_beneficiary(&beneficiary), 150_000);
+    }
+
+    /// Another beneficiary's claims do not leak into this aggregate.
+    #[test]
+    fn test_get_total_claimed_is_per_beneficiary() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 200_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let other = Address::generate(&env);
+        let start = env.ledger().timestamp();
+
+        let id_own = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token.clone(),
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+        let id_other = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: other.clone(),
+            token_address: token.clone(),
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 100);
+        vesting.claim(&id_own);
+        vesting.claim(&id_other);
+
+        assert_eq!(vesting.total_claimed_for_beneficiary(&beneficiary), 100_000);
+        assert_eq!(vesting.total_claimed_for_beneficiary(&other), 100_000);
+    }
+
     // ── double-revoke must error with ScheduleNotActive ───────────────────────
 
     #[test]
@@ -1125,7 +1318,7 @@ mod tests {
     //  - balances sum to total_amount (conservation)
     #[test]
     fn test_revoke_cei_state_and_balances() {
-        let (env, vesting_id, admin, beneficiary, funder) = setup();
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 120_000);
         let vesting = VestingContractClient::new(&env, &vesting_id);
         let treasury = Address::generate(&env);

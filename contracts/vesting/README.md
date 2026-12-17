@@ -155,6 +155,18 @@ if no schedules exist. Read-only; does not extend TTL.
 
 ---
 
+### `total_claimed_for_beneficiary(env, beneficiary: Address) -> i128`
+
+Returns the sum of `claimed_amount` across every schedule belonging to the
+beneficiary, regardless of schedule status (`Active`, `Completed`, or
+`Revoked`). Intended for tax and reporting integrations. Returns 0 for a
+beneficiary with no schedules. Read-only; does not extend TTL.
+
+Exported without the usual `get_` prefix because Soroban caps contract
+function names at 32 characters (`get_total_claimed_for_beneficiary` is 33).
+
+---
+
 ### `get_admin(env) -> Address`
 
 Returns the current admin address. Read-only; does not extend TTL.
