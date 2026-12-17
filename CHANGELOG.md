@@ -796,22 +796,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added — 2026-12-17
 
-- contracts/vesting: `total_claimed_for_beneficiary(env, beneficiary:
-  Address) -> i128` (#310). Read-only aggregate view returning the sum of
-  `claimed_amount` across all schedules of a beneficiary, whatever their
-  status (`Active`, `Completed`, or `Revoked`), for tax and reporting
-  integrations. Replaces the client-side pattern of loading every ID from
-  `get_beneficiary_schedules()` and summing `claimed_amount` manually.
-  Returns 0 for beneficiaries without schedules. Pure read: no storage
-  writes and no TTL bumps. Exported without the usual `get_` prefix because
-  Soroban caps contract function names at 32 characters
-  (`get_total_claimed_for_beneficiary` is 33). New tests in
-  `contracts/vesting/src/lib.rs`:
-  `test_get_total_claimed_new_beneficiary_is_zero`,
-  `test_get_total_claimed_zero_before_any_claim`,
-  `test_get_total_claimed_sums_across_schedules`,
-  `test_get_total_claimed_counts_completed_and_revoked`,
-  `test_get_total_claimed_is_per_beneficiary`.
+- contracts/vesting: `get_unvested_amount(env, schedule_id: u64) -> i128`
+  (#307). Read-only view returning the tokens still locked for a schedule at
+  the current ledger timestamp: `total_amount - vested_amount(now)`, clamped
+  at 0. Complements `get_claimable()` so clients no longer compute the
+  difference themselves. Returns 0 once the schedule is fully vested,
+  including for `Completed` schedules. Does not write storage or extend any
+  TTL. Panics with `VestingError::ScheduleNotFound` for unknown IDs, matching
+  the other schedule getters. New tests in `contracts/vesting/src/lib.rs`:
+  `test_get_unvested_amount_before_cliff_is_total`,
+  `test_get_unvested_amount_midpoint`,
+  `test_get_unvested_amount_zero_after_full_duration`,
+  `test_get_unvested_amount_zero_for_completed_schedule`,
+  `test_get_unvested_amount_missing_schedule_panics`.
 
 ### Added — 2026-10-15
 
