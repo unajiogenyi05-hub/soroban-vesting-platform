@@ -726,3 +726,10 @@ rather than a contract-level panic string.
 | Error code | `VestingError` variant | Function | Triggering condition |
 |:----------:|------------------------|----------|----------------------|
 | 6 | `ScheduleNotFound` | `get_schedule`, `get_claimable`, `get_unvested_amount`, `get_claimed_by_beneficiary` | `schedule_id` does not exist |
+
+---
+
+## Error Reference
+
+See [docs/error-reference.md](../../docs/error-reference.md) for a consolidated
+table of every panic and typed error across all three contracts.
