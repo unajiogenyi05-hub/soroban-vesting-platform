@@ -794,6 +794,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - contracts/multisig: `is_executable(env, proposal_id) -> bool` read-only view (#304). Returns `true` when a proposal is `Pending` and `confirmation_count >= threshold`. No write footprint. New tests: `test_is_executable_false_below_threshold`, `test_is_executable_true_at_threshold`, `test_is_executable_false_after_execute`.
 
+### Added — 2026-12-17
+
+- contracts/vesting: `get_unvested_amount(env, schedule_id: u64) -> i128`
+  (#307). Read-only view returning the tokens still locked for a schedule at
+  the current ledger timestamp: `total_amount - vested_amount(now)`, clamped
+  at 0. Complements `get_claimable()` so clients no longer compute the
+  difference themselves. Returns 0 once the schedule is fully vested,
+  including for `Completed` schedules. Does not write storage or extend any
+  TTL. Panics with `VestingError::ScheduleNotFound` for unknown IDs, matching
+  the other schedule getters. New tests in `contracts/vesting/src/lib.rs`:
+  `test_get_unvested_amount_before_cliff_is_total`,
+  `test_get_unvested_amount_midpoint`,
+  `test_get_unvested_amount_zero_after_full_duration`,
+  `test_get_unvested_amount_zero_for_completed_schedule`,
+  `test_get_unvested_amount_missing_schedule_panics`.
+
 ### Added — 2026-10-15
 
 - contracts/multisig: `confirm()` now includes `confirmation_count` in its
