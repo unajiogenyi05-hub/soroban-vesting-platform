@@ -99,8 +99,10 @@ soroban-vesting-platform/
 │   └── demo-testnet.sh # End-to-end testnet lifecycle demo
 ├── docs/
 │   ├── architecture.md
+│   ├── events.md         # Every contract event: topics, data, emitter
 │   ├── faq.md            # Common integration questions answered
-│   └── testnet-demo.md   # Manual walkthrough
+│   ├── testnet-demo.md   # Manual walkthrough
+│   └── upgrade-path.md   # Migrating to a new contract version
 ├── .github/workflows/ci.yml
 ├── .env.example
 ├── Cargo.toml            # Workspace root
@@ -146,10 +148,10 @@ cd backend && npm install && npm start
 ```
 
 > **Note:** `make deploy-testnet` is a convenience wrapper around `scripts/deploy.sh`.
-> Constructor arguments must be passed after `--` (e.g. `-- --admin "$ADMIN"`).
-> See [Deploy to Testnet](#deploy-to-testnet) for the full commands with all
-> required constructor arguments, or run `scripts/demo-testnet.sh` for an
-> end-to-end demo.
+> `scripts/deploy.sh` reads `SOURCE_ACCOUNT` and `ADMIN` from `.env` and passes
+> the required constructor arguments automatically for the `vesting` and `token`
+> contracts. See [Deploy to Testnet](#deploy-to-testnet) for the full commands,
+> or run `scripts/demo-testnet.sh` for an end-to-end demo.
 
 ---
 
@@ -216,6 +218,28 @@ that walks through:
 2. Deploying both contracts
 3. Minting tokens and creating a vesting schedule
 4. Claiming vested tokens as the beneficiary
+
+---
+
+## DAO integration guide
+
+See [docs/integration-guide.md](docs/integration-guide.md) for the
+step-by-step DAO and treasury integration design, including:
+
+1. Deploying with a multisig as vesting admin
+2. Choosing an N-of-M owner threshold
+3. Creating schedules through governance proposals
+4. Polling `get_claimable` and maintaining contract TTL
+5. Revoking schedules through admin governance
+6. Migrating vesting admin authority safely
+
+---
+
+## Events
+
+See [docs/events.md](docs/events.md) for every event the contracts publish,
+with topic tuples, data types, the emitting function and a `getEvents` RPC
+filter example for indexers.
 
 ---
 
@@ -292,6 +316,7 @@ create_schedule(params)
 | `get_claimable(id)` | — | Read-only: claimable amount now |
 | `get_beneficiary_schedules(beneficiary)` | — | Read-only: schedule IDs for an address |
 | `schedule_count()` / `get_admin()` / `is_paused()` | — | Read-only state queries |
+| `time_until_fully_vested(id)` | — | Read-only: seconds remaining until schedule fully vests; 0 if already complete |
 
 ### Multisig
 
@@ -305,7 +330,7 @@ create_schedule(params)
 | `cancel(caller, proposal_id)` | proposer | Cancel proposal |
 | `extend_ttl()` | anyone | Permissionless instance keep-alive |
 | `get_proposal(id)` / `get_owners()` / `get_threshold()` | — | Read-only queries |
-| `proposal_count()` / `has_confirmed(id, owner)` / `is_owner(address)` | — | Read-only queries |
+| `proposal_count()` / `has_confirmed(id, owner)` / `get_confirmations(id)` / `is_owner(address)` | — | Read-only queries |
 
 `ProposalAction` variants:
 
@@ -392,7 +417,29 @@ Persistent entries (schedules, balances, proposals) are extended on every write.
 See [docs/ttl.md](docs/ttl.md) for full details on what expires, the restore
 procedure, and how to tune the constants for a production deployment.
 
+For automated keep-alive (shell script, Node.js, cron, and GitHub Actions
+workflow) see [docs/offchain-keepalive.md](docs/offchain-keepalive.md).
+
 ---
+
+## Releases
+
+Push a semantic-version tag to build every contract and publish a GitHub
+Release:
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+The release workflow runs the formatting, clippy, and test gates, builds with
+`stellar contract build`, verifies that exactly three WASM artifacts exist, and
+attaches `token.wasm`, `vesting.wasm`, `multisig.wasm`, and `sha256sums.txt` to
+the release. Downloaders can verify a build with:
+
+```bash
+sha256sum -c sha256sums.txt
+```
 
 ## Development
 
@@ -410,9 +457,55 @@ cargo test --all
 stellar contract build
 ```
 
+## TypeScript type definitions
+
+The `types/` directory contains `.d.ts` files for TypeScript consumers of the
+backend API. Import them directly — no build step is required.
+
+| File | Covers |
+|------|--------|
+| [`types/vesting.d.ts`](types/vesting.d.ts) | `VestingSchedule`, `ScheduleStatus`, `CreateScheduleParams`, `ClaimableAmount`, `BeneficiarySchedules` |
+| [`types/token.d.ts`](types/token.d.ts) | `TokenInfo`, `TokenBalance`, `TokenAllowance`, `MintParams`, `TransferParams`, `ApproveParams` |
+| [`types/multisig.d.ts`](types/multisig.d.ts) | `Proposal`, `ProposalStatus`, `ProposalAction`, `CallData`, `SubmitProposalParams`, `ConfirmParams` |
+
+All three files export a shared `ApiResponse<T>` generic matching the
+`{ success, data, error? }` envelope every backend route returns.
+
+```ts
+import type { ApiResponse, VestingSchedule } from './types/vesting';
+
+const res: ApiResponse<VestingSchedule> = await fetch('/api/vesting/schedule/1')
+  .then(r => r.json());
+
+if (res.success) {
+  console.log(res.data.beneficiary, res.data.totalAmount);
+}
+```
+
 ---
 
-## Backend API — live data note
+## Backend API
+
+### Postman Collection
+
+A ready-to-import Postman collection covering all 28 endpoints is at
+[`docs/postman-collection.json`](docs/postman-collection.json)
+(Postman Collection v2.1 format).
+
+**Import steps:**
+
+1. Open Postman and click **Import** (top-left).
+2. Select **File** and choose `docs/postman-collection.json`.
+3. The collection appears as **Soroban Vesting Platform API** with four
+   folders: Health, Vesting, Token, and Multisig.
+4. The collection variable `baseUrl` defaults to `http://localhost:3001`.
+   To point at a different host, open the collection, go to **Variables**,
+   and update `baseUrl`.
+
+Each request includes an example request body and an example response so
+you can explore the API shape before the backend is running.
+
+### Live data note
 
 The backend routes are pre-wired. For live on-chain data, set these in `.env`
 after deploying the contracts (Testnet IDs are listed in
@@ -432,6 +525,28 @@ STELLAR_RPC_URL=<optional custom Soroban RPC endpoint>
 
 Without these values the API returns documented stub responses so the frontend
 can be developed independently of a live deployment.
+
+### Backend configuration reference
+
+Every variable defined in [`.env.example`](.env.example) is listed below along with its type, runtime default, and effect across `backend/src/index.js`, `backend/src/logger.js`, `backend/src/routes/*`, and `backend/src/services/stellar.js`.
+
+| Variable | Type | Default | Effect |
+|---|---|---|---|
+| `STELLAR_NETWORK` | string (`testnet` \| `mainnet` \| `futurenet`) | `"testnet"` | Selects the Soroban network passphrase in `backend/src/services/stellar.js` (`Networks.PUBLIC` when `"mainnet"`, otherwise `Networks.TESTNET`) and sets the `network` field returned by `GET /api/health`. |
+| `STELLAR_RPC_URL` | string (URL) | `"https://soroban-testnet.stellar.org"` | Configures the Soroban JSON-RPC endpoint used by `backend/src/services/stellar.js` (`getServer()`); automatically permits unencrypted HTTP when set to an `http://` URL. |
+| `STELLAR_NETWORK_PASSPHRASE` | string | `"Test SDF Network ; September 2015"` | Declared in `.env.example` for CLI/deployment tooling context; note that `backend/src/services/stellar.js` derives `NETWORK_PASSPHRASE` at runtime from `STELLAR_NETWORK`. |
+| `ADMIN_SECRET_KEY` | string (Stellar `S…` key) | `""` (`your_secret_key_here` in `.env.example`) | Admin signing key used by deployment scripts (`make deploy-testnet`); not read by the Express API server. |
+| `ADMIN_PUBLIC_KEY` | string (Stellar `G…` address) | `""` (`your_public_key_here` in `.env.example`) | Admin public key used by deployment scripts (`make deploy-testnet`); not read by the Express API server. |
+| `TOKEN_CONTRACT_ID` | string (Soroban `C…` ID) | `""` | Enables live Soroban token contract queries in `backend/src/routes/token.js` and sets `contracts.token` in `GET /api/health/ready`; falls back to documented stub responses when unset. |
+| `VESTING_CONTRACT_ID` | string (Soroban `C…` ID) | `""` | Enables live Soroban vesting contract queries in `backend/src/routes/vesting.js` and sets `contracts.vesting` in `GET /api/health/ready`; falls back to documented stub responses when unset. |
+| `MULTISIG_CONTRACT_ID` | string (Soroban `C…` ID) | `""` | Enables live Soroban multisig contract queries in `backend/src/routes/multisig.js` and sets `contracts.multisig` in `GET /api/health/ready`; falls back to documented stub responses when unset. |
+| `SOURCE_SECRET_KEY` | string (Stellar `S…` key) | `""` | Signing/simulation source key read by `backend/src/routes/token.js` and `backend/src/routes/vesting.js` when simulating live contract reads; routes return stub data when omitted. |
+| `PORT` | number \| string | `3001` | HTTP port bound by the Express server in `backend/src/index.js`. |
+| `CORS_ORIGIN` | string | `"*"` in runtime (`http://localhost:3000` in `.env.example`) | Configures the allowed `origin` passed to `cors()` in `backend/src/index.js` for browser requests. |
+| `LOG_LEVEL` | string (`error` \| `warn` \| `info` \| `debug`) | `"info"` | Sets the minimum severity threshold on the Winston console logger in `backend/src/logger.js`. |
+
+Full endpoint reference — request bodies, query params, response shapes, and
+error codes for every route — is in [docs/api.md](docs/api.md).
 
 ---
 
@@ -457,6 +572,54 @@ security architecture notes.
 For a detailed per-function authorization model, trust hierarchy, CEI
 compliance summary, and attack surface analysis see
 [docs/security-model.md](docs/security-model.md).
+
+For the contract upgrade and state migration guide see
+[docs/upgrade-path.md](docs/upgrade-path.md).
+
+---
+
+## Glossary
+
+- **Cliff period** — An initial waiting window (`cliff_duration` after
+  `start_time`) during which zero tokens unlock or can be claimed. Once the
+  cliff expires, the proportion accrued since `start_time` unlocks immediately
+  and the remainder vests linearly over `total_duration`.
+- **Linear vesting** — A continuous release schedule where tokens unlock in
+  proportion to elapsed time (`elapsed * total_amount / total_duration`, using
+  integer floor division) from `start_time` until `start_time + total_duration`.
+  Any fractional rounding remainder ("dust") stays locked until
+  `total_duration` elapses, when 100% of `total_amount` unlocks.
+- **Vesting schedule** — An on-chain record locking `total_amount` of a
+  SEP-0041 token for a beneficiary under fixed `start_time`, `cliff_duration`,
+  and `total_duration` parameters. Each schedule tracks a `ScheduleStatus`:
+  `Active` (in progress), `Completed` (fully claimed), `Revoked` (terminated
+  early by the admin after `start_time`, paying vested-unclaimed tokens to the
+  beneficiary and returning unvested tokens), or `Cancelled` (aborted by the
+  admin before `start_time` with a full refund).
+- **Multisig threshold (N-of-M)** — The minimum number of owner confirmations
+  (`N`, `threshold`) out of the total registered multisig owners (`M`,
+  `owners`) required before a governance proposal can be executed via
+  `execute()`. Configuring an N-of-M multisig as the vesting or token admin
+  prevents any single key from creating schedules, minting tokens, or revoking
+  grants unilaterally.
+- **Unvested / vested / claimable** — At any ledger timestamp, **vested** is
+  the cumulative token amount unlocked so far (including amounts already
+  withdrawn), **claimable** is the unlocked balance not yet withdrawn
+  (`vested - claimed_amount`) that the beneficiary can collect via `claim()`,
+  and **unvested** is the still-locked remainder (`total_amount - vested`)
+  returned to the admin-specified recipient on `revoke()`.
+- **TTL (time-to-live)** — In Soroban, the number of ledgers (~5 seconds each)
+  a contract instance or persistent storage entry remains live before being
+  archived into cold state. These contracts bump TTL to ~180 days (`3,110,400`
+  ledgers) whenever remaining life drops below ~30 days (`518,400` ledgers) and
+  expose a permissionless `extend_ttl()` keep-alive entry point (see
+  [docs/ttl.md](docs/ttl.md)).
+- **CEI pattern (Checks-Effects-Interactions)** — A smart-contract safety
+  ordering that validates preconditions and authorization first (*checks*),
+  persists updated storage state second (*effects*), and performs external
+  token transfers last (*interactions*). Applying CEI in `claim()`, `revoke()`,
+  and `cancel_schedule()` prevents inconsistent state across cross-contract
+  calls (see [docs/security-model.md](docs/security-model.md)).
 
 ---
 
