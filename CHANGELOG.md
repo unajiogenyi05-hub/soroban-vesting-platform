@@ -422,6 +422,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.github/`, `backend/`, `frontend/`, and `scripts/` (#116). Includes an
   explanatory comment on how to add new reviewers.
 
+### Added — 2026-10-17
+
+- contracts/vesting/src/lib.rs: added `schedule_exists(env, schedule_id) -> bool`
+  view function (#311). Returns true if a schedule with the given ID exists in
+  persistent storage, false otherwise. Clients can safely probe for schedule
+  existence without catching a panic from get_schedule(), which is particularly
+  useful when iterating over a range of IDs. Never panics for any input.
+  Read-only; no write footprint. Tests and README documentation included.
+
 ### Changed — 2026-10-16
 
 - .github/workflows/ci.yml: bumped `node-version` from `'20'` to `'24'` in the
