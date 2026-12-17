@@ -2430,4 +2430,61 @@ mod prop_tests {
         assert!(confs.iter().any(|a| a == o1));
         assert!(!confs.iter().any(|a| a == o2));
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // is_executable() tests
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// is_executable returns false when confirmation_count < threshold.
+    #[test]
+    fn test_is_executable_false_below_threshold() {
+        let (env, contract_id, o1, _o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let stub_id = env.register(stub_token::StubToken, ());
+
+        let id = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "exec test"),
+        );
+        // 0 confirmations, threshold is 2 → not executable
+        assert!(!ms.is_executable(&id));
+    }
+
+    /// is_executable returns true when confirmation_count >= threshold.
+    #[test]
+    fn test_is_executable_true_at_threshold() {
+        let (env, contract_id, o1, o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let stub_id = env.register(stub_token::StubToken, ());
+
+        let id = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "exec test"),
+        );
+        ms.confirm(&o1, &id);
+        ms.confirm(&o2, &id);
+        // 2 confirmations, threshold is 2 → executable
+        assert!(ms.is_executable(&id));
+    }
+
+    /// is_executable returns false once a proposal is Executed.
+    #[test]
+    fn test_is_executable_false_after_execute() {
+        let (env, contract_id, o1, o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let stub_id = env.register(stub_token::StubToken, ());
+
+        let id = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "exec test"),
+        );
+        ms.confirm(&o1, &id);
+        ms.confirm(&o2, &id);
+        ms.execute(&id);
+        // Now Executed → not executable
+        assert!(!ms.is_executable(&id));
+    }
 }
