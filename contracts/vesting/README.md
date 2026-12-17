@@ -155,6 +155,18 @@ if no schedules exist. Read-only; does not extend TTL.
 
 ---
 
+### `time_until_cliff(env, schedule_id: u64) -> u64`
+
+Returns the number of seconds remaining until the schedule's cliff ends
+(`start_time + cliff_duration - now`), or 0 once the cliff has passed.
+Useful for UI countdown timers. Read-only; does not extend TTL.
+
+Both the addition and subtraction saturate, so overflow is impossible.
+
+**Panics:** `"schedule not found"`
+
+---
+
 ### `get_admin(env) -> Address`
 
 Returns the current admin address. Read-only; does not extend TTL.

@@ -344,6 +344,19 @@ impl VestingContract {
         (Self::vested_amount(&schedule, now) - schedule.claimed_amount).max(0)
     }
 
+    /// Returns the seconds remaining until the cliff ends, or 0 if the cliff
+    /// has already passed. Read-only; does not extend TTL.
+    pub fn time_until_cliff(env: Env, schedule_id: u64) -> u64 {
+        let schedule: VestingSchedule = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Schedule(schedule_id))
+            .unwrap_or_else(|| panic_with_error!(&env, VestingError::ScheduleNotFound));
+        let now = env.ledger().timestamp();
+        let cliff_end = schedule.start_time.saturating_add(schedule.cliff_duration);
+        cliff_end.saturating_sub(now)
+    }
+
     pub fn get_beneficiary_schedules(env: Env, beneficiary: Address) -> Vec<u64> {
         env.storage()
             .persistent()
@@ -770,6 +783,104 @@ mod tests {
         assert_eq!(sched.status, ScheduleStatus::Completed);
     }
 
+    // ── time_until_cliff view ──────────────────────────────────────────────────
+
+    /// Before the cliff the view returns the exact seconds remaining.
+    #[test]
+    fn test_time_until_cliff_nonzero_before_cliff() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 30);
+        assert_eq!(vesting.time_until_cliff(&id), 20);
+    }
+
+    /// Exactly at the cliff end the countdown reads 0.
+    #[test]
+    fn test_time_until_cliff_zero_at_cliff() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        assert_eq!(vesting.time_until_cliff(&id), 0);
+    }
+
+    /// Well past the cliff (and past the full duration) the view stays 0.
+    #[test]
+    fn test_time_until_cliff_zero_after_cliff() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 300);
+        assert_eq!(vesting.time_until_cliff(&id), 0);
+    }
+
+    /// A zero-cliff schedule reports 0 from the moment it is created.
+    #[test]
+    fn test_time_until_cliff_zero_cliff_is_zero_immediately() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        assert_eq!(vesting.time_until_cliff(&id), 0);
+    }
+
+    /// A missing schedule panics with ScheduleNotFound, like the other getters.
+    #[test]
+    #[should_panic(expected = "Error(Contract, #6)")]
+    fn test_time_until_cliff_missing_schedule_panics() {
+        let (env, vesting_id, _admin, _beneficiary, _funder) = setup();
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        vesting.time_until_cliff(&999);
+    }
+
     // ── revoke returns unvested tokens; vested-but-unclaimed go to beneficiary
 
     #[test]
@@ -1125,7 +1236,7 @@ mod tests {
     //  - balances sum to total_amount (conservation)
     #[test]
     fn test_revoke_cei_state_and_balances() {
-        let (env, vesting_id, admin, beneficiary, funder) = setup();
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 120_000);
         let vesting = VestingContractClient::new(&env, &vesting_id);
         let treasury = Address::generate(&env);
