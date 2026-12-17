@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — 2026-10-17
+
+- contracts/vesting/src/lib.rs: added `is_fully_vested(env, schedule_id) -> bool`
+  view function (#314). Returns `true` once `elapsed >= total_duration`, matching
+  the `is_paused()` naming pattern for boolean state queries. Clients no longer
+  need to fetch the full schedule and compute `get_claimable() == 0 &&
+  schedule.status == Completed` themselves. Read-only; no write footprint.
+
 ### Changed — 2026-10-16
 
 - .github/workflows/ci.yml: bumped `node-version` from `'20'` to `'24'` in the

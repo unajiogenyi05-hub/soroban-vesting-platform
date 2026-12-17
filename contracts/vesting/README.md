@@ -170,6 +170,22 @@ Returns `true` if the contract is paused. Read-only; does not extend TTL.
 
 ---
 
+### `is_fully_vested(env, schedule_id: u64) -> bool`
+
+Returns `true` if the schedule is fully vested at the current ledger timestamp.
+
+A schedule is fully vested once `elapsed >= total_duration`, i.e. when
+`vested_amount(schedule, now) >= total_amount`. This is equivalent to computing
+`get_claimable() == 0 && schedule.status == Completed` client-side, but without
+requiring the beneficiary to have already claimed, and without fetching the full
+schedule struct. Matches the `is_paused()` naming pattern for boolean state queries.
+
+Read-only; does not extend TTL.
+
+**Panics:** `"schedule not found"` — schedule ID does not exist
+
+---
+
 ### `schedule_count(env) -> u64`
 
 Returns the total number of schedules created (the last assigned ID).
