@@ -138,6 +138,15 @@ describe('Token routes', () => {
       const res = await request(app).get(`/api/token/balance/${VALID_ADDR}`);
       expect(res.body.data).toHaveProperty('note');
     });
+
+    it('returns 200 with data.address and data.balance fields', async () => {
+      delete process.env.SOURCE_SECRET_KEY;
+      const res = await request(app).get(`/api/token/balance/${VALID_ADDR}`);
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data).toHaveProperty('address', VALID_ADDR);
+      expect(res.body.data).toHaveProperty('balance');
+    });
   });
 
   // ── balance — live simulateContractCall ─────────────────────────────────────
