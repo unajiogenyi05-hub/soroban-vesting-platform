@@ -439,6 +439,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   need to fetch the full schedule and compute `get_claimable() == 0 &&
   schedule.status == Completed` themselves. Read-only; no write footprint.
 
+### Added — 2026-10-17
+
+- contracts/multisig/src/lib.rs: added `get_pending_proposals() -> Vec<u64>`
+  view function (#313). Returns the IDs of all proposals currently in
+  `Pending` status. Callers previously had to iterate 1..=proposal_count and
+  filter by status themselves. Complexity is O(n) in the number of proposals
+  ever submitted; this is documented in both the function doc-comment and the
+  README. Read-only; no write footprint.
+
 ### Changed — 2026-10-16
 
 - .github/workflows/ci.yml: bumped `node-version` from `'20'` to `'24'` in the
