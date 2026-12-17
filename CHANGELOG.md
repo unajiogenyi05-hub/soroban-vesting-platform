@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Tests — 2026-10-17
+
+- contracts/vesting/src/lib.rs: `test_create_schedule_minimum_amount_one`
+  for the minimum viable schedule (`total_amount = 1`) (#344). Asserts that
+  integer division floors the midpoint claimable amount to 0
+  (`50 * 1 / 100`) and that exactly 1 token is claimable and paid out at
+  `elapsed >= total_duration`. Also removes an accidental duplicate
+  definition of the prior `test_create_schedule_minimum_amount` that broke
+  the vesting test build (E0428); the surviving test is the renamed
+  `_one` variant.
+
 ### Tests — 2026-10-16
 
 - contracts/vesting/src/lib.rs: two new tests for `get_claimable()` on
