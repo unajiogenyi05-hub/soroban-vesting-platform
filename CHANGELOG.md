@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — 2026-10-18
+
+- contracts/vesting: `("admXfer",)` event payload now carries both the old
+  and the new admin address (#315).  `transfer_admin()` reads the current
+  admin from instance storage before overwriting `ADMIN`, then publishes
+  `(old_admin: Address, new_admin: Address)` under topic `("admXfer",)`.
+  Indexers can therefore reconstruct the full admin hand-off chain from
+  events alone, without a prior state snapshot of `get_admin()` — after the
+  transaction the storage entry already holds the replacement address.
+  `test_event_transfer_admin` asserts the exact event tuple
+  `(old_admin, new_admin)` plus that `get_admin()` returns the new admin.
+  `contracts/vesting/README.md` documents the payload in the `transfer_admin`
+  function entry and the events table.  (The token contract's separate
+  `admXfer` event is tracked by its own issue.)
+
+- CI baseline fixes so this PR's fmt/clippy/test jobs are green:
+  `cargo fmt --all` applied to four over-long `assert_eq!` lines in
+  `contracts/multisig/src/lib.rs` (main currently fails
+  `cargo fmt --all -- --check` with the stable-toolchain rustfmt CI uses),
+  and `contracts/token/src/lib.rs`
+  `test_constructor_rejects_decimals_too_large` now expects
+  `Error(Context, InvalidAction)` — the panic surface `env.register` raises
+  under soroban-sdk 27 testutils when the constructor fails with
+  `TokenError::DecimalsTooLarge` (code 1).  Neither contract's behavior
+  changes.
+
 ### Added — 2026-10-17
 
 - contracts/vesting/README.md: "Panic conditions" reference table (#91).
