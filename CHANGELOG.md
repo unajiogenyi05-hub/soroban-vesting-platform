@@ -796,19 +796,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added — 2026-12-17
 
-- contracts/vesting: `time_until_cliff(env, schedule_id: u64) -> u64`
-  (#308). Read-only view returning the seconds remaining until a schedule's
-  cliff ends, computed as `(start_time + cliff_duration) - now` with
-  saturating arithmetic, and returning 0 once the cliff has passed (including
-  for zero-cliff schedules). Intended for UI countdown timers so clients no
-  longer derive the value from raw schedule fields. Does not write storage or
-  extend any TTL. Panics with `VestingError::ScheduleNotFound` for unknown
-  IDs. New tests in `contracts/vesting/src/lib.rs`:
-  `test_time_until_cliff_nonzero_before_cliff`,
-  `test_time_until_cliff_zero_at_cliff`,
-  `test_time_until_cliff_zero_after_cliff`,
-  `test_time_until_cliff_zero_cliff_is_zero_immediately`,
-  `test_time_until_cliff_missing_schedule_panics`.
+- contracts/vesting: `get_unvested_amount(env, schedule_id: u64) -> i128`
+  (#307). Read-only view returning the tokens still locked for a schedule at
+  the current ledger timestamp: `total_amount - vested_amount(now)`, clamped
+  at 0. Complements `get_claimable()` so clients no longer compute the
+  difference themselves. Returns 0 once the schedule is fully vested,
+  including for `Completed` schedules. Does not write storage or extend any
+  TTL. Panics with `VestingError::ScheduleNotFound` for unknown IDs, matching
+  the other schedule getters. New tests in `contracts/vesting/src/lib.rs`:
+  `test_get_unvested_amount_before_cliff_is_total`,
+  `test_get_unvested_amount_midpoint`,
+  `test_get_unvested_amount_zero_after_full_duration`,
+  `test_get_unvested_amount_zero_for_completed_schedule`,
+  `test_get_unvested_amount_missing_schedule_panics`.
 
 ### Added — 2026-10-15
 

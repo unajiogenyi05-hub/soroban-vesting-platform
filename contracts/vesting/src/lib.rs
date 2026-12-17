@@ -1466,11 +1466,11 @@ mod tests {
         assert_eq!(sched.status, ScheduleStatus::Completed);
     }
 
-    // ── time_until_cliff view ──────────────────────────────────────────────────
+    // ── get_unvested_amount view ──────────────────────────────────────────────
 
-    /// Before the cliff the view returns the exact seconds remaining.
+    /// Before the cliff nothing has vested, so the unvested amount is the total.
     #[test]
-    fn test_time_until_cliff_nonzero_before_cliff() {
+    fn test_get_unvested_amount_before_cliff_is_total() {
         let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 100_000);
         let vesting = VestingContractClient::new(&env, &vesting_id);
@@ -1487,56 +1487,12 @@ mod tests {
         });
 
         env.ledger().with_mut(|l| l.timestamp = start + 30);
-        assert_eq!(vesting.time_until_cliff(&id), 20);
+        assert_eq!(vesting.get_unvested_amount(&id), 100_000);
     }
 
-    /// Exactly at the cliff end the countdown reads 0.
+    /// Midway through the schedule half the tokens are still unvested.
     #[test]
-    fn test_time_until_cliff_zero_at_cliff() {
-        let (env, vesting_id, _admin, beneficiary, funder) = setup();
-        let token = new_token(&env, &funder, 100_000);
-        let vesting = VestingContractClient::new(&env, &vesting_id);
-        let start = env.ledger().timestamp();
-
-        let id = vesting.create_schedule(&CreateScheduleParams {
-            from: funder.clone(),
-            beneficiary: beneficiary.clone(),
-            token_address: token,
-            total_amount: 100_000,
-            start_time: start,
-            cliff_duration: 50,
-            total_duration: 100,
-        });
-
-        env.ledger().with_mut(|l| l.timestamp = start + 50);
-        assert_eq!(vesting.time_until_cliff(&id), 0);
-    }
-
-    /// Well past the cliff (and past the full duration) the view stays 0.
-    #[test]
-    fn test_time_until_cliff_zero_after_cliff() {
-        let (env, vesting_id, _admin, beneficiary, funder) = setup();
-        let token = new_token(&env, &funder, 100_000);
-        let vesting = VestingContractClient::new(&env, &vesting_id);
-        let start = env.ledger().timestamp();
-
-        let id = vesting.create_schedule(&CreateScheduleParams {
-            from: funder.clone(),
-            beneficiary: beneficiary.clone(),
-            token_address: token,
-            total_amount: 100_000,
-            start_time: start,
-            cliff_duration: 50,
-            total_duration: 100,
-        });
-
-        env.ledger().with_mut(|l| l.timestamp = start + 300);
-        assert_eq!(vesting.time_until_cliff(&id), 0);
-    }
-
-    /// A zero-cliff schedule reports 0 from the moment it is created.
-    #[test]
-    fn test_time_until_cliff_zero_cliff_is_zero_immediately() {
+    fn test_get_unvested_amount_midpoint() {
         let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 100_000);
         let vesting = VestingContractClient::new(&env, &vesting_id);
@@ -1552,16 +1508,70 @@ mod tests {
             total_duration: 100,
         });
 
-        assert_eq!(vesting.time_until_cliff(&id), 0);
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        assert_eq!(vesting.get_unvested_amount(&id), 50_000);
+    }
+
+    /// After the full duration (and after partial claims) nothing is unvested.
+    #[test]
+    fn test_get_unvested_amount_zero_after_full_duration() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 100);
+        assert_eq!(vesting.get_unvested_amount(&id), 0);
+
+        // Still 0 well past the end and after everything has been claimed.
+        env.ledger().with_mut(|l| l.timestamp = start + 300);
+        assert_eq!(vesting.get_unvested_amount(&id), 0);
+        vesting.claim(&id);
+        assert_eq!(vesting.get_unvested_amount(&id), 0);
+    }
+
+    /// A Completed schedule has nothing left unvested.
+    #[test]
+    fn test_get_unvested_amount_zero_for_completed_schedule() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 200);
+        let claimed = vesting.claim(&id);
+        assert_eq!(claimed, 100_000);
+        assert_eq!(vesting.get_schedule(&id).status, ScheduleStatus::Completed);
+        assert_eq!(vesting.get_unvested_amount(&id), 0);
     }
 
     /// A missing schedule panics with ScheduleNotFound, like the other getters.
     #[test]
     #[should_panic(expected = "Error(Contract, #6)")]
-    fn test_time_until_cliff_missing_schedule_panics() {
+    fn test_get_unvested_amount_missing_schedule_panics() {
         let (env, vesting_id, _admin, _beneficiary, _funder) = setup();
         let vesting = VestingContractClient::new(&env, &vesting_id);
-        vesting.time_until_cliff(&999);
+        vesting.get_unvested_amount(&999);
     }
 
     // ── revoke returns unvested tokens; vested-but-unclaimed go to beneficiary
