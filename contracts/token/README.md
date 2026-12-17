@@ -296,6 +296,9 @@ them.
 
 ## Events
 
+See [docs/events.md](../../docs/events.md) for every event across all three
+contracts, plus how to filter them with Soroban RPC `getEvents`.
+
 | Topic | Data | Emitted by |
 |-------|------|-----------|
 | `("mint",)` | `(to, amount)` | `mint` |
@@ -305,3 +308,10 @@ them.
 | `("pause",)` | `()` | `pause` |
 | `("unpause",)` | `()` | `unpause` |
 | `("admXfer",)` | `(old_admin, new_admin)` | `transfer_admin` |
+
+---
+
+## Error Reference
+
+See [docs/error-reference.md](../../docs/error-reference.md) for a consolidated
+table of every panic and typed error across all three contracts.
