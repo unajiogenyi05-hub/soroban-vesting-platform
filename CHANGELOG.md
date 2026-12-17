@@ -196,18 +196,96 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added — 2026-10-18
 
-- contracts/vesting: `("admXfer",)` event payload now carries both the old
-  and the new admin address (#315).  `transfer_admin()` reads the current
-  admin from instance storage before overwriting `ADMIN`, then publishes
-  `(old_admin: Address, new_admin: Address)` under topic `("admXfer",)`.
-  Indexers can therefore reconstruct the full admin hand-off chain from
-  events alone, without a prior state snapshot of `get_admin()` — after the
-  transaction the storage entry already holds the replacement address.
-  `test_event_transfer_admin` asserts the exact event tuple
-  `(old_admin, new_admin)` plus that `get_admin()` returns the new admin.
-  `contracts/vesting/README.md` documents the payload in the `transfer_admin`
-  function entry and the events table.  (The token contract's separate
-  `admXfer` event is tracked by its own issue.)
+- contracts/vesting: `update_beneficiary(env, schedule_id: u64,
+  new_beneficiary: Address)` (#318). Admin-initiated correction of a
+  schedule's beneficiary address, covering the case where a beneficiary loses
+  access to their wallet before any tokens have vested. Requires admin auth,
+  requires the schedule to be `Active`, and is restricted to the pre-cliff
+  window (`now < start_time + cliff_duration`), where vested and claimed
+  amounts are both 0 so there is never an outstanding claimable amount to
+  reconcile. Updates the schedule record and both `BeneficiarySchedules`
+  index entries atomically and reuses the `("benXfer",)` event with payload
+  `(schedule_id, old_beneficiary, new_beneficiary)`. New `VestingError`
+  variant `CliffAlreadyReached` (code 11) for post-cliff calls. Shared index
+  moves refactored into `reassign_schedule_index()`, now used by both
+  `transfer_beneficiary` and `update_beneficiary`. Tests:
+  `test_update_beneficiary_success` (state, indexes, event payload, and a
+  later claim by the new beneficiary),
+  `test_update_beneficiary_panics_after_cliff`,
+  `test_update_beneficiary_panics_on_revoked_schedule`,
+  `test_update_beneficiary_panics_if_not_admin` (auth dropped via
+  `env.set_auths(&[])`), plus
+  `test_transfer_beneficiary_updates_schedule_and_indexes` covering the
+  refactored path. `contracts/vesting/README.md` updated: function entry,
+  events table row for `("benXfer",)`, storage writers, panic-conditions
+  table for `update_beneficiary`, and admin-only function list.
+
+- CI fixes required for `cargo fmt --all -- --check`,
+  `cargo clippy --all ... -D warnings`, and `cargo test --all --locked` to
+  pass again: (1) `contracts/multisig/src/lib.rs` — four over-long
+  `assert_eq!` lines in `test_proposal_count_increments` reformatted by
+  `cargo fmt` (main currently fails the fmt job with rustfmt from the
+  stable toolchain CI uses); (2) `contracts/token/src/lib.rs` —
+  `test_constructor_rejects_decimals_too_large` now expects
+  `Error(Context, InvalidAction)`, the failure surface `env.register`
+  raises under soroban-sdk 27 testutils when a constructor panics with a
+  typed contract error (`TokenError::DecimalsTooLarge`, code 1).  The
+  contract guard itself is unchanged; only the test's panic expectation
+  is corrected so `cargo test --all` is green.
+
+### Added — 2026-10-18
+
+- docs/faq.md: six new answers to common integration questions (#317),
+  bringing the FAQ to 18 entries and closing the gaps integrators previously
+  had to mine from the README, architecture notes and contract source:
+  - *Can I use any SEP-0041 token, or only the token in this repo?* — the
+    vesting contract stores a per-schedule token address and transfers via
+    `soroban_sdk::token::Client`, so any SEP-0041 implementation works,
+    including SAC-wrapped classic assets; amounts are smallest units.
+  - *Can the beneficiary transfer their schedule?* — `transfer_beneficiary`
+    semantics: current-beneficiary auth, Active schedule, not paused,
+    parameters and `claimed_amount` preserved, both index entries moved,
+    `("benXfer",)` emitted; admin-side route is revoke + re-create.
+  - *Maximum schedules per beneficiary?* — no contract cap; practical limits
+    are Soroban write/instruction budgets, and `get_claimed_by_beneficiary`
+    cost grows linearly with the index size.
+  - *Running the backend without a deployed contract* — boot steps, the
+    `contractId` requirement, the documented stub responses (202 on
+    schedule creation, `claimableAmount: 0` reads), and the env vars needed
+    for live data.
+  - *Testing without deploying to Testnet* — simulated-`Env` unit tests,
+    offline Jest route tests, and a local `soroban-rpc` quickstart as the
+    near-production option.
+  - *Why claim() fails with "nothing to claim"* — `VestingError::
+    NothingToClaim` (code 8) fires when vested − claimed ≤ 0: before the
+    cliff end or between vesting steps; a fully claimed schedule fails with
+    `ScheduleNotActive` instead; poll `get_claimable()` first.
+  The table of contents was extended accordingly.  The README already links
+  the FAQ from its documentation index.
+
+- CI baseline fixes so this PR's fmt/clippy/test jobs are green:
+  `cargo fmt --all` applied to four over-long `assert_eq!` lines in
+  `contracts/multisig/src/lib.rs` (main currently fails
+  `cargo fmt --all -- --check` with the stable-toolchain rustfmt CI uses),
+  and `contracts/token/src/lib.rs`
+  `test_constructor_rejects_decimals_too_large` now expects
+  `Error(Context, InvalidAction)` — the panic surface `env.register` raises
+  under soroban-sdk 27 testutils when the constructor fails with
+  `TokenError::DecimalsTooLarge` (code 1).  Neither contract's behavior
+  changes.
+
+### Added — 2026-10-18
+
+- .env.example: `STELLAR_RPC_URL` entry with a purpose description and
+  default (#316).  The variable is read by `backend/src/services/stellar.js`
+  (`process.env.STELLAR_RPC_URL || 'https://soroban-testnet.stellar.org'`)
+  to build the Soroban RPC server used for account loads, transaction
+  simulation and submission, but it had no `.env.example` entry.  The new
+  comment documents that the variable is optional, states the Testnet
+  fallback default, and explains when to set it (custom routing, higher rate
+  limits, or a network other than Testnet).  The README "Backend API — live
+  data note" env block now lists `STELLAR_RPC_URL` alongside the contract
+  IDs and signing key.
 
 - CI baseline fixes so this PR's fmt/clippy/test jobs are green:
   `cargo fmt --all` applied to four over-long `assert_eq!` lines in
