@@ -544,13 +544,12 @@ impl MultisigContract {
             .extend_ttl(INSTANCE_BUMP_THRESHOLD, INSTANCE_BUMP_LEDGERS);
     }
 
+    /// Panic with `"not an owner"` if `address` is not in the current owner set.
+    ///
+    /// Delegates to [`Self::is_owner`] so both always use the same ownership
+    /// check — a change to one cannot silently diverge from the other.
     fn require_owner(env: &Env, address: &Address) {
-        let owners: Vec<Address> = env
-            .storage()
-            .instance()
-            .get(&OWNERS)
-            .unwrap_or(Vec::new(env));
-        if !owners.iter().any(|o| o == *address) {
+        if !Self::is_owner(env.clone(), address.clone()) {
             panic!("not an owner");
         }
     }
