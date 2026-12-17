@@ -1143,4 +1143,29 @@ mod tests {
         // Minting any more overflows total supply.
         token.mint(&r2, &1);
     }
+
+    // ── Issue #337: old admin loses mint permission after hand-off ─────────
+    //
+    // transfer_admin() replaces the ADMIN instance entry, so require_admin()
+    // inside mint() now demands the new admin's signature. After disabling
+    // the mock-all-auths catch-all with set_auths(&[]), a mint attempted in
+    // the old admin's name must fail authorization.
+
+    #[test]
+    #[should_panic(expected = "Unauthorized")]
+    fn test_transfer_admin_old_admin_loses_mint() {
+        let (env, contract_id, _old_admin) = deploy();
+        let token = TokenContractClient::new(&env, &contract_id);
+        let new_admin = Address::generate(&env);
+
+        token.transfer_admin(&new_admin);
+        assert_eq!(token.admin(), new_admin);
+
+        // Stop mocking every auth: only signatures recorded from here on
+        // count, and the old admin no longer satisfies require_admin().
+        env.set_auths(&[]);
+
+        let recipient = Address::generate(&env);
+        token.mint(&recipient, &1_000);
+    }
 }

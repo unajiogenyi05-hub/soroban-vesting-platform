@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Tests — 2026-10-17
+
+- contracts/token/src/lib.rs:
+  `test_transfer_admin_old_admin_loses_mint` for `transfer_admin()` (#337).
+  Hands the admin role to a new address, disables mocked auths with
+  `env.set_auths(&[])`, then attempts `mint()` and asserts it panics with an
+  unauthorized-function error — the old admin can no longer satisfy
+  `require_admin()` after the hand-off.
+
 ### Tests — 2026-10-16
 
 - contracts/vesting/src/lib.rs: two new tests for `get_claimable()` on
