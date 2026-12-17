@@ -526,6 +526,38 @@ impl MultisigContract {
         owners.iter().any(|o| o == address)
     }
 
+    /// Return the IDs of all currently pending proposals.
+    ///
+    /// Scans proposals `1..=proposal_count` and returns a `Vec<u64>` of every
+    /// ID whose status is `ProposalStatus::Pending`. Proposals with status
+    /// `Executed` or `Cancelled` are excluded.
+    ///
+    /// **Complexity:** O(n) where n is the total number of proposals ever
+    /// submitted (`proposal_count`). For contracts with a large proposal
+    /// history callers may prefer to cache results off-chain and use this
+    /// only for occasional reconciliation.
+    ///
+    /// Read-only — does not extend TTL or write any storage.
+    ///
+    /// # Auth
+    /// None.
+    pub fn get_pending_proposals(env: Env) -> Vec<u64> {
+        let count: u64 = env.storage().instance().get(&PROP_COUNT).unwrap_or(0);
+        let mut result = Vec::new(&env);
+        for id in 1..=count {
+            if let Some(p) = env
+                .storage()
+                .persistent()
+                .get::<DataKey, ProposalData>(&DataKey::Proposal(id))
+            {
+                if p.status == ProposalStatus::Pending {
+                    result.push_back(id);
+                }
+            }
+        }
+        result
+    }
+
     /// Extend the contract instance TTL to `INSTANCE_BUMP_LEDGERS`.
     ///
     /// This is a permissionless keep-alive for contracts that are only read
@@ -1207,6 +1239,108 @@ mod tests {
         assert!(ms.is_owner(&o1));
         let stranger = Address::generate(&env);
         assert!(!ms.is_owner(&stranger));
+    }
+
+    // ── get_pending_proposals ─────────────────────────────────────────────────
+
+    /// get_pending_proposals returns an empty Vec when no proposals exist.
+    #[test]
+    fn test_get_pending_proposals_empty_when_none() {
+        let (env, contract_id, _o1, _o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+
+        let pending = ms.get_pending_proposals();
+        assert_eq!(
+            pending.len(),
+            0,
+            "expected empty Vec when no proposals exist"
+        );
+    }
+
+    /// get_pending_proposals returns all pending IDs and excludes executed ones.
+    #[test]
+    fn test_get_pending_proposals_excludes_executed() {
+        let (env, contract_id, o1, o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let stub_id = env.register(stub_token::StubToken, ());
+
+        // Submit three proposals
+        let id1 = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "proposal 1"),
+        );
+        let id2 = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "proposal 2"),
+        );
+        let id3 = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "proposal 3"),
+        );
+
+        // Execute proposal 1
+        ms.confirm(&o1, &id1);
+        ms.confirm(&o2, &id1);
+        ms.execute(&id1);
+
+        // All three proposals exist, but only 2 and 3 are still pending
+        let pending = ms.get_pending_proposals();
+        assert_eq!(pending.len(), 2);
+        assert_eq!(pending.get(0).unwrap(), id2);
+        assert_eq!(pending.get(1).unwrap(), id3);
+    }
+
+    /// get_pending_proposals excludes cancelled proposals.
+    #[test]
+    fn test_get_pending_proposals_excludes_cancelled() {
+        let (env, contract_id, o1, _o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let stub_id = env.register(stub_token::StubToken, ());
+
+        let id1 = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "to cancel"),
+        );
+        let id2 = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "stays pending"),
+        );
+
+        // Cancel proposal 1
+        ms.cancel(&o1, &id1);
+
+        let pending = ms.get_pending_proposals();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending.get(0).unwrap(), id2);
+    }
+
+    /// get_pending_proposals returns all IDs when all proposals are still pending.
+    #[test]
+    fn test_get_pending_proposals_all_pending() {
+        let (env, contract_id, o1, _o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let stub_id = env.register(stub_token::StubToken, ());
+
+        let id1 = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "p1"),
+        );
+        let id2 = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "p2"),
+        );
+
+        let pending = ms.get_pending_proposals();
+        assert_eq!(pending.len(), 2);
+        assert_eq!(pending.get(0).unwrap(), id1);
+        assert_eq!(pending.get(1).unwrap(), id2);
     }
 
     #[test]

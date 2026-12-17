@@ -191,6 +191,22 @@ extend TTL.
 
 ---
 
+### `get_pending_proposals(env) -> Vec<u64>`
+
+Returns the IDs of all proposals whose status is `Pending`. Proposals with
+status `Executed` or `Cancelled` are excluded.
+
+Callers previously had to iterate `1..=proposal_count` themselves and filter
+by status. This view encapsulates that loop.
+
+**Complexity:** O(n) in the total number of proposals ever submitted. For
+contracts with a large proposal history, consider caching results off-chain
+and using this for occasional reconciliation only.
+
+Read-only; does not extend TTL.
+
+---
+
 ### `extend_ttl(env)`
 
 Permissionless. Extends the contract instance TTL to `INSTANCE_BUMP_LEDGERS`
