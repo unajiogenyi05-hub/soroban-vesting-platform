@@ -194,6 +194,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   non-numeric or negative IDs instead of crashing with a 500. Added regression
   coverage in `backend/src/routes/vesting.test.js` for `abc` and `-1` inputs.
 
+### Added — 2026-10-18
+
+- contracts/vesting: `update_beneficiary(env, schedule_id: u64,
+  new_beneficiary: Address)` (#318). Admin-initiated correction of a
+  schedule's beneficiary address, covering the case where a beneficiary loses
+  access to their wallet before any tokens have vested. Requires admin auth,
+  requires the schedule to be `Active`, and is restricted to the pre-cliff
+  window (`now < start_time + cliff_duration`), where vested and claimed
+  amounts are both 0 so there is never an outstanding claimable amount to
+  reconcile. Updates the schedule record and both `BeneficiarySchedules`
+  index entries atomically and reuses the `("benXfer",)` event with payload
+  `(schedule_id, old_beneficiary, new_beneficiary)`. New `VestingError`
+  variant `CliffAlreadyReached` (code 11) for post-cliff calls. Shared index
+  moves refactored into `reassign_schedule_index()`, now used by both
+  `transfer_beneficiary` and `update_beneficiary`. Tests:
+  `test_update_beneficiary_success` (state, indexes, event payload, and a
+  later claim by the new beneficiary),
+  `test_update_beneficiary_panics_after_cliff`,
+  `test_update_beneficiary_panics_on_revoked_schedule`,
+  `test_update_beneficiary_panics_if_not_admin` (auth dropped via
+  `env.set_auths(&[])`), plus
+  `test_transfer_beneficiary_updates_schedule_and_indexes` covering the
+  refactored path. `contracts/vesting/README.md` updated: function entry,
+  events table row for `("benXfer",)`, storage writers, panic-conditions
+  table for `update_beneficiary`, and admin-only function list.
+
+- CI fixes required for `cargo fmt --all -- --check`,
+  `cargo clippy --all ... -D warnings`, and `cargo test --all --locked` to
+  pass again: (1) `contracts/multisig/src/lib.rs` — four over-long
+  `assert_eq!` lines in `test_proposal_count_increments` reformatted by
+  `cargo fmt` (main currently fails the fmt job with rustfmt from the
+  stable toolchain CI uses); (2) `contracts/token/src/lib.rs` —
+  `test_constructor_rejects_decimals_too_large` now expects
+  `Error(Context, InvalidAction)`, the failure surface `env.register`
+  raises under soroban-sdk 27 testutils when a constructor panics with a
+  typed contract error (`TokenError::DecimalsTooLarge`, code 1).  The
+  contract guard itself is unchanged; only the test's panic expectation
+  is corrected so `cargo test --all` is green.
+
 ### Added — 2026-10-17
 
 - backend/src/services/stellar.js: `validateStellarAddress(addr)` helper (#132).
