@@ -4,12 +4,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    labels:
-      - dependencies
+    open-pull-requests-limit: 5
 
   - package-ecosystem: npm
     directory: /backend
     schedule:
       interval: weekly
-    labels:
-      - dependencies
+    open-pull-requests-limit: 5
