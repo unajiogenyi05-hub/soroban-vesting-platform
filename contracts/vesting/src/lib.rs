@@ -350,6 +350,34 @@ impl VestingContract {
         (Self::vested_amount(&schedule, now) - schedule.claimed_amount).max(0)
     }
 
+    /// Compute the claimable amount at an arbitrary timestamp.
+    ///
+    /// Unlike `get_claimable`, which always uses the current ledger timestamp,
+    /// this function accepts any `timestamp` — past, present, or future —
+    /// making it useful for scheduling tools that want to preview how much a
+    /// beneficiary can claim at a specific date.
+    ///
+    /// The result is `vested_amount(schedule, timestamp) - claimed_amount`,
+    /// clamped to `0`.  It does **not** account for any claims that may occur
+    /// between now and `timestamp`; it reflects the claimable amount at
+    /// `timestamp` given the current `claimed_amount`.
+    ///
+    /// Read-only — does not extend TTL or write any state.
+    ///
+    /// # Auth
+    /// None.
+    ///
+    /// # Panics
+    /// - `schedule_id` does not exist (`VestingError::ScheduleNotFound`)
+    pub fn get_claimable_at(env: Env, schedule_id: u64, timestamp: u64) -> i128 {
+        let schedule: VestingSchedule = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Schedule(schedule_id))
+            .unwrap_or_else(|| panic_with_error!(&env, VestingError::ScheduleNotFound));
+        (Self::vested_amount(&schedule, timestamp) - schedule.claimed_amount).max(0)
+    }
+
     pub fn get_beneficiary_schedules(env: Env, beneficiary: Address) -> Vec<u64> {
         env.storage()
             .persistent()
@@ -1620,6 +1648,117 @@ mod tests {
             vesting.schedule_exists(&id),
             "schedule_exists should be true even after the schedule is completed"
         );
+    }
+
+    // ── get_claimable_at ──────────────────────────────────────────────────────
+
+    /// get_claimable_at with a past timestamp returns the amount that was
+    /// claimable at that point in the schedule.
+    #[test]
+    fn test_get_claimable_at_past_timestamp() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // A past timestamp of start+25 → 25% vested
+        assert_eq!(vesting.get_claimable_at(&id, &(start + 25)), 25_000);
+
+        // A timestamp before start → nothing vested
+        assert_eq!(vesting.get_claimable_at(&id, &start), 0);
+    }
+
+    /// get_claimable_at at the current ledger timestamp matches get_claimable.
+    #[test]
+    fn test_get_claimable_at_current_matches_get_claimable() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        let now = env.ledger().timestamp();
+
+        assert_eq!(
+            vesting.get_claimable_at(&id, &now),
+            vesting.get_claimable(&id),
+            "get_claimable_at(now) must equal get_claimable()"
+        );
+    }
+
+    /// get_claimable_at with a future timestamp returns the amount that will be
+    /// claimable at that future point (assuming no additional claims).
+    #[test]
+    fn test_get_claimable_at_future_timestamp() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // Future timestamp at 75% of the schedule
+        assert_eq!(vesting.get_claimable_at(&id, &(start + 75)), 75_000);
+
+        // Future timestamp past full duration → full amount claimable
+        assert_eq!(vesting.get_claimable_at(&id, &(start + 200)), 100_000);
+    }
+
+    /// After a partial claim, get_claimable_at correctly subtracts claimed_amount.
+    #[test]
+    fn test_get_claimable_at_after_partial_claim() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // Claim 50_000 at t=50
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        vesting.claim(&id);
+
+        // At t=75: 75_000 vested total, 50_000 claimed → 25_000 claimable
+        assert_eq!(vesting.get_claimable_at(&id, &(start + 75)), 25_000);
+
+        // At end: 100_000 vested − 50_000 claimed = 50_000 claimable
+        assert_eq!(vesting.get_claimable_at(&id, &(start + 100)), 50_000);
     }
 
     // ── Upgrade 1: vesting arithmetic uses saturating_mul ────────────────────

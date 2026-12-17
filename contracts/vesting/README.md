@@ -149,6 +149,23 @@ Returns 0 if nothing is claimable. Read-only; does not extend TTL.
 
 ---
 
+### `get_claimable_at(env, schedule_id: u64, timestamp: u64) -> i128`
+
+Returns the vested-but-unclaimed amount at an arbitrary `timestamp` (past,
+present, or future). Unlike `get_claimable`, which always uses the current
+ledger timestamp, this function lets scheduling tools preview how much a
+beneficiary can claim at a specific date.
+
+The result is `vested_amount(schedule, timestamp) - claimed_amount`, clamped
+to `0`. It does **not** account for any claims that may occur between now and
+`timestamp`; it uses the `claimed_amount` stored at call time.
+
+Read-only; does not extend TTL.
+
+**Panics:** `"schedule not found"` — schedule ID does not exist
+
+---
+
 ### `get_beneficiary_schedules(env, beneficiary: Address) -> Vec<u64>`
 
 Returns the list of schedule IDs for a beneficiary. Returns an empty vector
