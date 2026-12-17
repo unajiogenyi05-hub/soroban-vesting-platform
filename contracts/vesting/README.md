@@ -263,14 +263,13 @@ Read-only; does not extend TTL.
 
 ---
 
-### `time_until_fully_vested(env, schedule_id: u64) -> u64`
+### `get_unvested_amount(env, schedule_id: u64) -> i128`
 
-Returns the number of seconds remaining until linear vesting completes
-(`start_time + total_duration - now`), or 0 if the schedule is already
-fully vested. Pairs with `time_until_cliff` for full UI countdown support.
-Read-only; does not extend TTL.
+Returns the tokens still locked (total minus vested) at the current ledger
+timestamp. Returns 0 once the schedule is fully vested, including for
+`Completed` schedules. Read-only; does not extend TTL.
 
-Both the addition and subtraction saturate, so overflow is impossible.
+Computed as `total_amount - vested_amount(now)`, clamped at 0.
 
 **Panics:** `"schedule not found"`
 
@@ -311,6 +310,18 @@ Returns the sum of `claimed_amount` across all schedules owned by
 `beneficiary`. Useful for dashboards that need a single aggregate without
 iterating individual schedules off-chain. Returns 0 when the beneficiary has
 no schedules. Read-only; does not extend TTL.
+
+---
+
+### `total_claimed_for_beneficiary(env, beneficiary: Address) -> i128`
+
+Returns the sum of `claimed_amount` across every schedule belonging to the
+beneficiary, regardless of schedule status (`Active`, `Completed`, or
+`Revoked`). Intended for tax and reporting integrations. Returns 0 for a
+beneficiary with no schedules. Read-only; does not extend TTL.
+
+Exported without the usual `get_` prefix because Soroban caps contract
+function names at 32 characters (`get_total_claimed_for_beneficiary` is 33).
 
 ---
 
