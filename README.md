@@ -287,7 +287,7 @@ create_schedule(params)
 | `cancel(caller, proposal_id)` | proposer | Cancel proposal |
 | `extend_ttl()` | anyone | Permissionless instance keep-alive |
 | `get_proposal(id)` / `get_owners()` / `get_threshold()` | — | Read-only queries |
-| `proposal_count()` / `has_confirmed(id, owner)` / `is_owner(address)` | — | Read-only queries |
+| `proposal_count()` / `has_confirmed(id, owner)` / `is_owner(address)` / `is_executable(proposal_id)` | — | Read-only queries |
 
 `ProposalAction` variants:
 
@@ -434,6 +434,10 @@ security architecture notes.
 For a detailed per-function authorization model, trust hierarchy, CEI
 compliance summary, and attack surface analysis see
 [docs/security-model.md](docs/security-model.md).
+
+For a comprehensive per-function auth table, CEI pattern documentation, and
+integer overflow guard reference see
+[docs/security-architecture.md](docs/security-architecture.md).
 
 ---
 
