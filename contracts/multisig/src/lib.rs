@@ -2338,4 +2338,34 @@ mod prop_tests {
             );
         }
     }
+
+    #[test]
+    fn test_proposal_count_increments_correctly() {
+        let (env, contract_id, o1, _o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let stub_id = env.register(stub_token::StubToken, ());
+
+        assert_eq!(ms.proposal_count(), 0);
+
+        ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "1"),
+        );
+        assert_eq!(ms.proposal_count(), 1);
+
+        ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "2"),
+        );
+        assert_eq!(ms.proposal_count(), 2);
+
+        ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "3"),
+        );
+        assert_eq!(ms.proposal_count(), 3);
+    }
 }
