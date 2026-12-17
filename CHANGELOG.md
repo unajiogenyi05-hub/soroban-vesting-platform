@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Tests — 2026-10-17
+
+- contracts/token/src/lib.rs: `test_transfer_to_self_leaves_balance_unchanged`
+  for `transfer()` with `from == to` (#336). Because `_transfer()` writes the
+  debited sender balance before reading the recipient balance, both writes hit
+  the same persistent key when the addresses are equal; the test pins the
+  invariant that the balance and `total_supply()` are unchanged.
+
 ### Tests — 2026-10-16
 
 - contracts/vesting/src/lib.rs: two new tests for `get_claimable()` on
