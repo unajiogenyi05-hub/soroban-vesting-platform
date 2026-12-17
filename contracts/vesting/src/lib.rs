@@ -344,6 +344,18 @@ impl VestingContract {
         (Self::vested_amount(&schedule, now) - schedule.claimed_amount).max(0)
     }
 
+    /// Returns the tokens still locked (not yet vested) at the current ledger
+    /// timestamp. Read-only; does not extend TTL.
+    pub fn get_unvested_amount(env: Env, schedule_id: u64) -> i128 {
+        let schedule: VestingSchedule = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Schedule(schedule_id))
+            .unwrap_or_else(|| panic_with_error!(&env, VestingError::ScheduleNotFound));
+        let now = env.ledger().timestamp();
+        (schedule.total_amount - Self::vested_amount(&schedule, now)).max(0)
+    }
+
     pub fn get_beneficiary_schedules(env: Env, beneficiary: Address) -> Vec<u64> {
         env.storage()
             .persistent()
@@ -770,6 +782,114 @@ mod tests {
         assert_eq!(sched.status, ScheduleStatus::Completed);
     }
 
+    // ── get_unvested_amount view ──────────────────────────────────────────────
+
+    /// Before the cliff nothing has vested, so the unvested amount is the total.
+    #[test]
+    fn test_get_unvested_amount_before_cliff_is_total() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 30);
+        assert_eq!(vesting.get_unvested_amount(&id), 100_000);
+    }
+
+    /// Midway through the schedule half the tokens are still unvested.
+    #[test]
+    fn test_get_unvested_amount_midpoint() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        assert_eq!(vesting.get_unvested_amount(&id), 50_000);
+    }
+
+    /// After the full duration (and after partial claims) nothing is unvested.
+    #[test]
+    fn test_get_unvested_amount_zero_after_full_duration() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 100);
+        assert_eq!(vesting.get_unvested_amount(&id), 0);
+
+        // Still 0 well past the end and after everything has been claimed.
+        env.ledger().with_mut(|l| l.timestamp = start + 300);
+        assert_eq!(vesting.get_unvested_amount(&id), 0);
+        vesting.claim(&id);
+        assert_eq!(vesting.get_unvested_amount(&id), 0);
+    }
+
+    /// A Completed schedule has nothing left unvested.
+    #[test]
+    fn test_get_unvested_amount_zero_for_completed_schedule() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 200);
+        let claimed = vesting.claim(&id);
+        assert_eq!(claimed, 100_000);
+        assert_eq!(vesting.get_schedule(&id).status, ScheduleStatus::Completed);
+        assert_eq!(vesting.get_unvested_amount(&id), 0);
+    }
+
+    /// A missing schedule panics with ScheduleNotFound, like the other getters.
+    #[test]
+    #[should_panic(expected = "Error(Contract, #6)")]
+    fn test_get_unvested_amount_missing_schedule_panics() {
+        let (env, vesting_id, _admin, _beneficiary, _funder) = setup();
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        vesting.get_unvested_amount(&999);
+    }
+
     // ── revoke returns unvested tokens; vested-but-unclaimed go to beneficiary
 
     #[test]
@@ -1125,7 +1245,7 @@ mod tests {
     //  - balances sum to total_amount (conservation)
     #[test]
     fn test_revoke_cei_state_and_balances() {
-        let (env, vesting_id, admin, beneficiary, funder) = setup();
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 120_000);
         let vesting = VestingContractClient::new(&env, &vesting_id);
         let treasury = Address::generate(&env);

@@ -148,6 +148,18 @@ Returns 0 if nothing is claimable. Read-only; does not extend TTL.
 
 ---
 
+### `get_unvested_amount(env, schedule_id: u64) -> i128`
+
+Returns the tokens still locked (total minus vested) at the current ledger
+timestamp. Returns 0 once the schedule is fully vested, including for
+`Completed` schedules. Read-only; does not extend TTL.
+
+Computed as `total_amount - vested_amount(now)`, clamped at 0.
+
+**Panics:** `"schedule not found"`
+
+---
+
 ### `get_beneficiary_schedules(env, beneficiary: Address) -> Vec<u64>`
 
 Returns the list of schedule IDs for a beneficiary. Returns an empty vector
