@@ -4831,6 +4831,39 @@ mod prop_tests {
                 claimed, vested_at_revoke, revoke_return, total, t1, t2, duration
             );
         }
+
+        /// P6: claimable is always <= total_amount - claimed_amount.
+        ///
+        /// For any schedule parameters and timestamp, the claimable amount
+        /// (vested-but-unclaimed, clamped to 0) can never exceed
+        /// total_amount - claimed_amount.  This holds because:
+        ///   claimable = (vested - claimed).max(0)
+        ///   vested <= total_amount
+        ///   claimed >= 0
+        ///   therefore claimable <= vested - claimed <= total_amount - claimed
+        #[test]
+        fn prop_claimable_bounded_by_remaining(
+            total_amount   in 1i128..=1_000_000i128,
+            duration       in 1u64..=10_000u64,
+            // claimed_frac: 0..=100 — percentage of vested amount already claimed
+            claimed_frac   in 0u64..=100u64,
+            elapsed        in 0u64..=20_000u64,
+        ) {
+            let sched = dummy(total_amount, 0, 0, duration);
+            let vested = VestingContract::vested_amount(&sched, elapsed);
+
+            // Simulate a partial prior claim: claimed is claimed_frac% of vested.
+            let claimed: i128 = (vested * claimed_frac as i128) / 100;
+            let claimable: i128 = (vested - claimed).max(0);
+            let remaining: i128 = total_amount - claimed;
+
+            prop_assert!(
+                claimable <= remaining,
+                "claimable={claimable} > remaining={remaining} \
+                 (total={total_amount} vested={vested} claimed={claimed} \
+                 elapsed={elapsed} duration={duration})"
+            );
+        }
     }
 }
 
