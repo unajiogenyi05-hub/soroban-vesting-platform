@@ -926,7 +926,7 @@ impl MultisigContract {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soroban_sdk::testutils::{storage as test_storage, Address as _, Ledger};
+    use soroban_sdk::testutils::{storage as test_storage, Address as _};
     use soroban_sdk::{symbol_short, Env, String};
 
     // ── Helpers ─────────────────────────────────────────────────────────────
