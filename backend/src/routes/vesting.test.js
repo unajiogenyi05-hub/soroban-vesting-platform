@@ -5,6 +5,7 @@ const request = require('supertest');
 // Stub stellar service before requiring the app so routes don't need real RPC.
 jest.mock('../services/stellar', () => ({
   simulateContractCall: jest.fn().mockResolvedValue({ result: 'stub' }),
+  buildUnsignedTransaction: jest.fn().mockResolvedValue('AAAA...base64XDR'),
   NETWORK_PASSPHRASE: 'Test SDF Network ; September 2015',
   RPC_URL: 'https://soroban-testnet.stellar.org',
 }));
@@ -74,12 +75,14 @@ describe('Vesting routes', () => {
 
   // ── POST /claim ────────────────────────────────────────────────────────────
   describe('POST /api/vesting/claim', () => {
-    it('returns 202 with valid body', async () => {
+    it('returns 202 with valid body (no sourceAccount)', async () => {
       const res = await request(app)
         .post('/api/vesting/claim')
         .send({ scheduleId: 1, beneficiary: 'GABC123' });
       expect(res.status).toBe(202);
       expect(res.body.success).toBe(true);
+      // Without sourceAccount the previous shape is unchanged
+      expect(res.body.data).not.toHaveProperty('unsignedTransactionXdr');
     });
 
     it('returns 400 when scheduleId is missing', async () => {
@@ -94,6 +97,43 @@ describe('Vesting routes', () => {
         .post('/api/vesting/claim')
         .send({ scheduleId: 1 });
       expect(res.status).toBe(400);
+    });
+
+    it('returns unsignedTransactionXdr when sourceAccount is provided and live config exists', async () => {
+      const { buildUnsignedTransaction } = require('../services/stellar');
+      buildUnsignedTransaction.mockResolvedValueOnce('AAAA...base64XDR');
+
+      // VESTING_CONTRACT_ID is already set by process.env above
+      const res = await request(app)
+        .post('/api/vesting/claim')
+        .send({ scheduleId: 1, beneficiary: 'GABC123', sourceAccount: 'GPUBKEY...' });
+      expect(res.status).toBe(202);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.unsignedTransactionXdr).toBe('AAAA...base64XDR');
+      expect(res.body.data.scheduleId).toBe(1);
+    });
+
+    it('passes method claim to buildUnsignedTransaction', async () => {
+      const { buildUnsignedTransaction } = require('../services/stellar');
+      buildUnsignedTransaction.mockResolvedValueOnce('XDR...');
+
+      await request(app)
+        .post('/api/vesting/claim')
+        .send({ scheduleId: 2, beneficiary: 'GABC123', sourceAccount: 'GPUB...' });
+
+      expect(buildUnsignedTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({ method: 'claim' })
+      );
+    });
+
+    it('surfaces buildUnsignedTransaction failure as 500', async () => {
+      const { buildUnsignedTransaction } = require('../services/stellar');
+      buildUnsignedTransaction.mockRejectedValueOnce(new Error('RPC unreachable'));
+
+      const res = await request(app)
+        .post('/api/vesting/claim')
+        .send({ scheduleId: 1, beneficiary: 'GABC123', sourceAccount: 'GPUB...' });
+      expect(res.status).toBe(500);
     });
   });
 
