@@ -379,10 +379,22 @@ impl VestingContract {
 
     // ── Internal helpers ─────────────────────────────────────────────────────
 
-    /// Shared per-schedule creation logic used by both `create_schedule` and
-    /// `batch_create_schedule`. Assumes admin auth and pause check have already
-    /// been performed by the caller.
-    fn create_schedule_internal(env: &Env, params: CreateScheduleParams) -> u64 {
+    /// Validate schedule creation parameters.
+    ///
+    /// Shared by `create_schedule` and `batch_create_schedule` (both via
+    /// `create_schedule_internal`) so validation stays in one place. Panics
+    /// with the matching `VestingError` variant when a parameter is invalid:
+    ///
+    /// - `total_amount` must be positive — `AmountMustBePositive`
+    /// - `total_duration` must be non-zero — `DurationMustBePositive`
+    /// - `cliff_duration` must not exceed `total_duration` —
+    ///   `CliffExceedsDuration`
+    /// - `start_time + cliff_duration` and `start_time + total_duration`
+    ///   must not overflow `u64` — `StartPlusCliffOverflow` /
+    ///   `StartPlusDurationOverflow`.  If either sum overflowed,
+    ///   `vested_amount()` would trap on every call to `claim()` or
+    ///   `revoke()`, permanently locking the deposited funds.
+    fn validate_schedule_params(env: &Env, params: &CreateScheduleParams) {
         if params.total_amount <= 0 {
             panic_with_error!(env, VestingError::AmountMustBePositive);
         }
@@ -394,9 +406,7 @@ impl VestingContract {
         }
 
         // Reject schedules where start_time + cliff_duration or
-        // start_time + total_duration would overflow u64.  If either sum
-        // overflows, vested_amount() would trap on every call to claim() or
-        // revoke(), permanently locking the deposited funds.
+        // start_time + total_duration would overflow u64.
         params
             .start_time
             .checked_add(params.cliff_duration)
@@ -405,6 +415,14 @@ impl VestingContract {
             .start_time
             .checked_add(params.total_duration)
             .unwrap_or_else(|| panic_with_error!(env, VestingError::StartPlusDurationOverflow));
+    }
+
+    /// Shared per-schedule creation logic used by both `create_schedule` and
+    /// `batch_create_schedule`. Assumes admin auth and pause check have already
+    /// been performed by the caller. Parameters are validated by
+    /// [`Self::validate_schedule_params`] before any tokens move.
+    fn create_schedule_internal(env: &Env, params: CreateScheduleParams) -> u64 {
+        Self::validate_schedule_params(env, &params);
 
         let tk = token::Client::new(env, &params.token_address);
         tk.transfer(

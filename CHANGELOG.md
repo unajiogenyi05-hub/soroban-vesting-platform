@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — 2026-10-17
+
+- contracts/vesting/src/lib.rs: extracted `validate_schedule_params()` helper
+  (#322). The five parameter checks at the top of the schedule-creation path
+  (`total_amount > 0`, `total_duration > 0`, `cliff_duration ≤ total_duration`,
+  `start_time + cliff_duration` overflow guard, `start_time + total_duration`
+  overflow guard) now live in a dedicated private `validate_schedule_params()`
+  function called from `create_schedule_internal()`, which serves both
+  `create_schedule` and `batch_create_schedule`. Pure refactor — same
+  `VestingError` variants, same panic behaviour, no state or storage changes.
+
 ### Added — 2026-10-16
 
 - contracts/vesting/README.md: "Rounding behavior" section (#96). Documents

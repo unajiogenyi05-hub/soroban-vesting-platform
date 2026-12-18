@@ -29,6 +29,9 @@ Authorization: none (constructor).
 Creates a new vesting schedule. Transfers `params.total_amount` tokens from
 `params.from` into the contract.
 
+Parameters are validated by the private `validate_schedule_params()` helper,
+shared with `batch_create_schedule`, before any tokens move.
+
 **`CreateScheduleParams` fields:**
 
 | Field | Type | Description |
