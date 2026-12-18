@@ -949,42 +949,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `test_get_unvested_amount_zero_for_completed_schedule`,
   `test_get_unvested_amount_missing_schedule_panics`.
 
-### Added — 2026-12-18
+### Fixed — 2026-12-18
 
-- backend/src/routes/vesting.js: three new read-only vesting routes (#504).
-  `GET /api/vesting/progress/:id` returns a full progress snapshot
-  (totalAmount, claimed, vested, claimable, unvested, status) mapping to the
-  contract's `get_vesting_progress` view. `GET /api/vesting/unvested/:id`
-  returns the still-unvested amount mapping to `get_unvested_amount`.
-  `GET /api/vesting/schedules` returns a paginated list mapping to
-  `get_schedules_paginated`; default limit is 50 (documented choice that
-  protects JSON payload size); limit must not exceed 50. All three mount
-  contractIdMiddleware, return amounts as strings, and provide documented stubs
-  with null data and a `.note` when live configuration is absent, consistent
-  with the existing schedule route. Invalid ids and out-of-range pagination
-  parameters return 400.
-
-- docs/api.md (new): full API reference covering all vesting, token and
-  multisig routes with request/response examples and error tables. Documents
-  the three new routes, the 50-item limit rationale, and all 400 error messages.
-
-- docs/openapi.yaml (new): OpenAPI 3.0.3 specification covering all routes.
-  Schemas include VestingProgress, UnvestedAmount and SchedulesPage aligned
-  with the route handlers and type definitions.
-
-- types/vesting.d.ts (new): TypeScript exports for VestingSchedule,
-  VestingProgress, UnvestedAmount, SchedulesPage, ClaimRequestBody,
-  ClaimResponseData and ApiSuccess/ApiError wrappers. Amount fields typed as
-  string to match i128 serialisation.
-
-- docs/postman-collection.json (new): Postman v2.1 collection with requests
-  for all twelve vesting routes (including the three new ones), token routes
-  and health, with {{baseUrl}} and {{contractId}} variables.
-
-- backend/src/utils/validate.js (new): validation helpers positiveInteger,
-  positiveAmount and nonNegativeInteger shared across vesting and token routers.
-
-  Closes #504.
+- backend/src/routes/vesting.js: map live schedule response to documented
+  camelCase shape (#505). The live branch of `GET /api/vesting/schedule/:id`
+  now translates snake_case contract fields (`total_amount`, `claimed_amount`,
+  `start_time`, `cliff_duration`, `total_duration`) to their documented
+  camelCase equivalents and serialises both amount fields with `.toString()`
+  so large i128 values survive JSON. The stub branch now returns the same full
+  key set (`beneficiary`, `token`, `totalAmount`, `claimedAmount`, `startTime`,
+  `cliffDuration`, `totalDuration`, `status`, `note`) with zeroed amounts and
+  status Active, so a client written against VestingSchedule parses both
+  branches without branching on the response shape. Tests added in
+  vesting.test.js assert the stub key set, that amounts are strings, that no
+  raw snake_case keys appear, and that the live branch maps correctly.
+  Closes #505.
 
 ### Added — 2026-10-16
 

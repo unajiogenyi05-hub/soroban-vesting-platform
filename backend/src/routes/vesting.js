@@ -14,7 +14,7 @@
  * GET  /api/vesting/count             — total schedule count
  * GET  /api/vesting/progress/:id      — full progress snapshot for a schedule
  * GET  /api/vesting/unvested/:id      — still-unvested amount for a schedule
- * GET  /api/vesting/schedules         — paginated list of schedules (?offset=&limit=, default limit 50)
+ * GET  /api/vesting/schedules         — paginated list of schedules
  */
 
 const { Router } = require('express');
@@ -400,7 +400,7 @@ router.post('/schedule', contractIdMiddleware, async (req, res, next) => {
       startTime, cliffDuration, totalDuration,
     } = req.body;
 
-    if (!from || !beneficiary || !tokenAddress || !totalAmount) {
+    if (!from || !beneficiary || !tokenAddress || totalAmount === undefined || totalAmount === null || totalAmount === '') {
       return res.status(400).json({ error: 'Missing required fields' });
     }
     if (!validateStellarAddress(from)) {
@@ -450,7 +450,10 @@ router.post('/schedule', contractIdMiddleware, async (req, res, next) => {
 router.post('/claim', contractIdMiddleware, async (req, res, next) => {
   try {
     const { scheduleId, beneficiary } = req.body;
-    if (!scheduleId || !beneficiary) {
+    if (scheduleId === undefined || scheduleId === null || scheduleId === '') {
+      return res.status(400).json({ error: 'scheduleId and beneficiary are required' });
+    }
+    if (!beneficiary) {
       return res.status(400).json({ error: 'scheduleId and beneficiary are required' });
     }
     if (!validateStellarAddress(beneficiary)) {
@@ -474,7 +477,7 @@ router.post('/claim', contractIdMiddleware, async (req, res, next) => {
 router.post('/revoke', contractIdMiddleware, async (req, res, next) => {
   try {
     const { scheduleId, recipient } = req.body;
-    if (!scheduleId || !recipient) {
+    if (scheduleId === undefined || scheduleId === null || scheduleId === '' || !recipient) {
       return res.status(400).json({ error: 'scheduleId and recipient are required' });
     }
     if (!validateStellarAddress(recipient)) {

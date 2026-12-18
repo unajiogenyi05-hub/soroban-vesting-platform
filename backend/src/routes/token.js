@@ -193,7 +193,7 @@ router.post('/burn', contractIdMiddleware, async (req, res, next) => {
 router.post('/transfer', contractIdMiddleware, async (req, res, next) => {
   try {
     const { from, to, amount } = req.body;
-    if (!from || !to || !amount) {
+    if (!from || !to || amount === undefined || amount === null || amount === '') {
       return res.status(400).json({ error: 'from, to and amount required' });
     }
     if (rejectInvalidAddress(res, 'from', from)) return;
@@ -211,7 +211,7 @@ router.post('/transfer', contractIdMiddleware, async (req, res, next) => {
 router.post('/approve', contractIdMiddleware, async (req, res, next) => {
   try {
     const { owner, spender, amount } = req.body;
-    if (!owner || !spender || amount === undefined) {
+    if (!owner || !spender || amount === undefined || amount === null || amount === '') {
       return res.status(400).json({ error: 'owner, spender and amount required' });
     }
     if (rejectInvalidAddress(res, 'owner', owner)) return;
