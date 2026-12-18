@@ -516,4 +516,133 @@ describe('Vesting routes', () => {
       expect(res.status).toBe(500);
     });
   });
+
+  // ── GET /progress/:id ──────────────────────────────────────────────────────
+  describe('GET /api/vesting/progress/:id', () => {
+    it('returns progress stub with all documented fields', async () => {
+      const res = await request(app).get('/api/vesting/progress/1');
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      const d = res.body.data;
+      expect(d.id).toBe(1);
+      expect(d).toHaveProperty('totalAmount');
+      expect(d).toHaveProperty('claimed');
+      expect(d).toHaveProperty('vested');
+      expect(d).toHaveProperty('claimable');
+      expect(d).toHaveProperty('unvested');
+      expect(d).toHaveProperty('status');
+      expect(d.note).toBeDefined();
+    });
+
+    it('stub returns amounts as strings', async () => {
+      const res = await request(app).get('/api/vesting/progress/2');
+      const d = res.body.data;
+      expect(typeof d.totalAmount).toBe('string');
+      expect(typeof d.claimed).toBe('string');
+      expect(typeof d.vested).toBe('string');
+      expect(typeof d.claimable).toBe('string');
+      expect(typeof d.unvested).toBe('string');
+    });
+
+    it('returns 400 for a non-numeric id', async () => {
+      const res = await request(app).get('/api/vesting/progress/abc');
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 for id zero', async () => {
+      const res = await request(app).get('/api/vesting/progress/0');
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 for a negative id', async () => {
+      const res = await request(app).get('/api/vesting/progress/-1');
+      expect(res.status).toBe(400);
+    });
+  });
+
+  // ── GET /unvested/:id ──────────────────────────────────────────────────────
+  describe('GET /api/vesting/unvested/:id', () => {
+    it('returns unvested stub', async () => {
+      const res = await request(app).get('/api/vesting/unvested/1');
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      const d = res.body.data;
+      expect(d.id).toBe(1);
+      expect(d).toHaveProperty('unvested');
+      expect(d.note).toBeDefined();
+    });
+
+    it('stub returns unvested as a string', async () => {
+      const res = await request(app).get('/api/vesting/unvested/1');
+      expect(typeof res.body.data.unvested).toBe('string');
+    });
+
+    it('returns 400 for a non-numeric id', async () => {
+      const res = await request(app).get('/api/vesting/unvested/abc');
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 for id zero', async () => {
+      const res = await request(app).get('/api/vesting/unvested/0');
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 for a negative id', async () => {
+      const res = await request(app).get('/api/vesting/unvested/-5');
+      expect(res.status).toBe(400);
+    });
+  });
+
+  // ── GET /schedules ─────────────────────────────────────────────────────────
+  describe('GET /api/vesting/schedules', () => {
+    it('returns a paginated stub with default pagination', async () => {
+      const res = await request(app).get('/api/vesting/schedules');
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      const d = res.body.data;
+      expect(d).toHaveProperty('offset');
+      expect(d).toHaveProperty('limit');
+      expect(Array.isArray(d.items)).toBe(true);
+      expect(d.offset).toBe(0);
+      expect(d.limit).toBe(50);
+      expect(d.note).toBeDefined();
+    });
+
+    it('accepts explicit offset and limit', async () => {
+      const res = await request(app).get('/api/vesting/schedules?offset=10&limit=5');
+      expect(res.status).toBe(200);
+      expect(res.body.data.offset).toBe(10);
+      expect(res.body.data.limit).toBe(5);
+    });
+
+    it('returns 400 when limit exceeds 50', async () => {
+      const res = await request(app).get('/api/vesting/schedules?limit=51');
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when limit is zero', async () => {
+      const res = await request(app).get('/api/vesting/schedules?limit=0');
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when limit is negative', async () => {
+      const res = await request(app).get('/api/vesting/schedules?limit=-1');
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when offset is negative', async () => {
+      const res = await request(app).get('/api/vesting/schedules?offset=-1');
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when offset is a non-numeric string', async () => {
+      const res = await request(app).get('/api/vesting/schedules?offset=abc');
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when limit is a non-numeric string', async () => {
+      const res = await request(app).get('/api/vesting/schedules?limit=xyz');
+      expect(res.status).toBe(400);
+    });
+  });
 });

@@ -1,4 +1,13 @@
 #!/usr/bin/env bash
+# deploy.sh  — Build and deploy a single Soroban contract
+# Usage: ./scripts/deploy.sh <contract-name> <network>
+# Example: ./scripts/deploy.sh vesting testnet
+#
+# Note: constructor arguments must be appended after a -- separator when
+# calling stellar contract deploy.  For example:
+#   ./scripts/deploy.sh vesting testnet -- --admin "$ADMIN"
+# See the "Deploy to Testnet" section of the project README for the full
+# commands with all required constructor arguments for each contract.
 # deploy.sh  — Build and deploy the vesting or token contract to Stellar
 #
 # Usage:

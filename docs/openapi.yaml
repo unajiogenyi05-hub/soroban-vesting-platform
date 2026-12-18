@@ -749,6 +749,24 @@ paths:
               type: object
               required: [from, to, amount]
               properties:
+                from:
+                  type: string
+                to:
+                  type: string
+                amount:
+                  type: [number, string]
+                  description: Must be strictly positive (zero is rejected)
+      responses:
+        "202":
+          description: Transfer transaction ready
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/token/approve:
+    post:
+      summary: Approve spender
+      operationId: approveToken
+      tags: [Token]
                 contractId:
                   type: string
                 from:
