@@ -1,0 +1,667 @@
+openapi: 3.0.3
+info:
+  title: Soroban Vesting Platform API
+  description: |
+    REST API for the Soroban Token Vesting Platform.
+
+    Read-only vesting routes simulate the corresponding on-chain functions and
+    return a documented stub (zeroed amounts, `status: Active`, and a `.note`
+    field) when `VESTING_CONTRACT_ID` or `SOURCE_SECRET_KEY` are absent.
+  version: 1.0.0
+servers:
+  - url: http://localhost:3001
+    description: Local development
+
+paths:
+  /api/health:
+    get:
+      summary: Health check
+      operationId: getHealth
+      tags: [Health]
+      responses:
+        "200":
+          description: Server is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  # ── Vesting ─────────────────────────────────────────────────────────────────
+
+  /api/vesting/schedule:
+    post:
+      summary: Create a vesting schedule
+      operationId: createVestingSchedule
+      tags: [Vesting]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateScheduleRequest"
+      responses:
+        "202":
+          description: Schedule creation queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateScheduleResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/vesting/schedule/{id}:
+    get:
+      summary: Get schedule details
+      operationId: getVestingSchedule
+      tags: [Vesting]
+      parameters:
+        - $ref: "#/components/parameters/ScheduleId"
+        - $ref: "#/components/parameters/ContractIdQuery"
+      responses:
+        "200":
+          description: Schedule data (stub or live)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VestingScheduleResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/vesting/claimable/{id}:
+    get:
+      summary: Get claimable amount for a schedule
+      operationId: getClaimable
+      tags: [Vesting]
+      parameters:
+        - $ref: "#/components/parameters/ScheduleId"
+        - $ref: "#/components/parameters/ContractIdQuery"
+      responses:
+        "200":
+          description: Claimable amount
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClaimableResponse"
+
+  /api/vesting/progress/{id}:
+    get:
+      summary: Full progress snapshot for a schedule
+      description: |
+        Returns totalAmount, claimed, vested, claimable, unvested and status.
+        All amounts are strings to preserve i128 precision.
+        Maps to the contract's `get_vesting_progress` read-only view (no TTL bump).
+        Returns a stub with zeroed amounts when live configuration is absent.
+      operationId: getVestingProgress
+      tags: [Vesting]
+      parameters:
+        - $ref: "#/components/parameters/ScheduleId"
+        - $ref: "#/components/parameters/ContractIdQuery"
+      responses:
+        "200":
+          description: Progress snapshot (stub or live)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VestingProgressResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/vesting/unvested/{id}:
+    get:
+      summary: Still-unvested amount for a schedule
+      description: |
+        Returns the unvested token amount as a string.
+        Maps to the contract's `get_unvested_amount` read-only view (no TTL bump).
+        Returns a stub when live configuration is absent.
+      operationId: getUnvested
+      tags: [Vesting]
+      parameters:
+        - $ref: "#/components/parameters/ScheduleId"
+        - $ref: "#/components/parameters/ContractIdQuery"
+      responses:
+        "200":
+          description: Unvested amount (stub or live)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnvestedAmountResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/vesting/schedules:
+    get:
+      summary: Paginated list of schedules
+      description: |
+        Maps to the contract's `get_schedules_paginated` read-only view (no TTL bump).
+
+        **Default limit is 50.** This bound protects the JSON payload size.
+        Clients must supply explicit `offset` and `limit` to page through results.
+        `limit` must not exceed 50.
+      operationId: getSchedulesPaginated
+      tags: [Vesting]
+      parameters:
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+          description: Starting schedule index (non-negative integer)
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 50
+          description: Page size (1–50; default 50)
+        - $ref: "#/components/parameters/ContractIdQuery"
+      responses:
+        "200":
+          description: Page of schedules (stub or live)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchedulesPageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/vesting/claim:
+    post:
+      summary: Claim vested tokens
+      operationId: claimVesting
+      tags: [Vesting]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClaimRequest"
+      responses:
+        "202":
+          description: Claim transaction ready for signing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClaimResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/vesting/revoke:
+    post:
+      summary: Revoke a schedule (admin)
+      operationId: revokeVesting
+      tags: [Vesting]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RevokeRequest"
+      responses:
+        "202":
+          description: Revoke transaction ready for signing
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/vesting/pause:
+    post:
+      summary: Pause the vesting contract (admin)
+      operationId: pauseVesting
+      tags: [Vesting]
+      responses:
+        "202":
+          description: Pause transaction ready
+
+  /api/vesting/unpause:
+    post:
+      summary: Unpause the vesting contract (admin)
+      operationId: unpauseVesting
+      tags: [Vesting]
+      responses:
+        "202":
+          description: Unpause transaction ready
+
+  /api/vesting/beneficiary/{addr}:
+    get:
+      summary: List schedule IDs for a beneficiary
+      operationId: getBeneficiarySchedules
+      tags: [Vesting]
+      parameters:
+        - name: addr
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Schedule ID list
+
+  /api/vesting/count:
+    get:
+      summary: Total schedule count
+      operationId: getScheduleCount
+      tags: [Vesting]
+      responses:
+        "200":
+          description: Count
+
+  # ── Token ────────────────────────────────────────────────────────────────────
+
+  /api/token/info:
+    get:
+      summary: Token info (name, symbol, decimals, supply)
+      operationId: getTokenInfo
+      tags: [Token]
+      responses:
+        "200":
+          description: Token metadata
+
+  /api/token/balance/{addr}:
+    get:
+      summary: Token balance for address
+      operationId: getTokenBalance
+      tags: [Token]
+      parameters:
+        - name: addr
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Balance
+
+  /api/token/allowance:
+    get:
+      summary: Allowance
+      operationId: getTokenAllowance
+      tags: [Token]
+      parameters:
+        - name: owner
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: spender
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Allowance
+
+  /api/token/mint:
+    post:
+      summary: Mint tokens (admin)
+      operationId: mintTokens
+      tags: [Token]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to, amount]
+              properties:
+                to:
+                  type: string
+                amount:
+                  type: [number, string]
+                  description: Must be strictly positive
+      responses:
+        "202":
+          description: Mint transaction ready
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/token/burn:
+    post:
+      summary: Burn tokens
+      operationId: burnTokens
+      tags: [Token]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, amount]
+              properties:
+                from:
+                  type: string
+                amount:
+                  type: [number, string]
+                  description: Must be strictly positive
+      responses:
+        "202":
+          description: Burn transaction ready
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/token/transfer:
+    post:
+      summary: Transfer tokens
+      operationId: transferTokens
+      tags: [Token]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to, amount]
+              properties:
+                from:
+                  type: string
+                to:
+                  type: string
+                amount:
+                  type: [number, string]
+                  description: Must be strictly positive (zero is rejected)
+      responses:
+        "202":
+          description: Transfer transaction ready
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/token/approve:
+    post:
+      summary: Approve spender
+      operationId: approveToken
+      tags: [Token]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [owner, spender, amount]
+              properties:
+                owner:
+                  type: string
+                spender:
+                  type: string
+                amount:
+                  type: [number, string]
+                  description: Must be non-negative (zero resets the allowance)
+      responses:
+        "202":
+          description: Approve transaction ready
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+components:
+  parameters:
+    ScheduleId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+      description: Positive integer schedule ID
+    ContractIdQuery:
+      name: contractId
+      in: query
+      required: false
+      schema:
+        type: string
+      description: Contract ID; falls back to VESTING_CONTRACT_ID env
+
+  responses:
+    BadRequest:
+      description: Validation error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error, code]
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+
+    HealthResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            status:
+              type: string
+            timestamp:
+              type: string
+
+    CreateScheduleRequest:
+      type: object
+      required: [from, beneficiary, tokenAddress, totalAmount, totalDuration]
+      properties:
+        contractId:
+          type: string
+        from:
+          type: string
+        beneficiary:
+          type: string
+        tokenAddress:
+          type: string
+        totalAmount:
+          type: [number, string]
+          description: Must be strictly positive
+        startTime:
+          type: number
+          description: Unix timestamp; defaults to current time
+        cliffDuration:
+          type: number
+          description: Seconds; must not exceed totalDuration
+        totalDuration:
+          type: number
+          description: Seconds; must be positive
+
+    CreateScheduleResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data:
+          type: object
+
+    VestingSchedule:
+      type: object
+      properties:
+        id:
+          type: integer
+        contractId:
+          type: string
+        beneficiary:
+          type: string
+          nullable: true
+        token:
+          type: string
+          nullable: true
+        totalAmount:
+          type: string
+          description: i128 serialised as string
+        claimedAmount:
+          type: string
+          description: i128 serialised as string
+        startTime:
+          type: integer
+        cliffDuration:
+          type: integer
+        totalDuration:
+          type: integer
+        status:
+          type: string
+          enum: [Active, Completed, Revoked]
+        note:
+          type: string
+          description: Present only in stub responses
+
+    VestingScheduleResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/VestingSchedule"
+
+    ClaimableResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          properties:
+            scheduleId:
+              type: integer
+            claimableAmount:
+              type: string
+            note:
+              type: string
+
+    VestingProgress:
+      type: object
+      properties:
+        id:
+          type: integer
+        contractId:
+          type: string
+        totalAmount:
+          type: string
+          description: i128 serialised as string
+        claimed:
+          type: string
+          description: i128 serialised as string
+        vested:
+          type: string
+          description: i128 serialised as string
+        claimable:
+          type: string
+          description: i128 serialised as string
+        unvested:
+          type: string
+          description: i128 serialised as string
+        status:
+          type: string
+          enum: [Active, Completed, Revoked]
+        note:
+          type: string
+          description: Present only in stub responses
+
+    VestingProgressResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/VestingProgress"
+
+    UnvestedAmount:
+      type: object
+      properties:
+        id:
+          type: integer
+        contractId:
+          type: string
+        unvested:
+          type: string
+          description: i128 serialised as string
+        note:
+          type: string
+          description: Present only in stub responses
+
+    UnvestedAmountResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/UnvestedAmount"
+
+    SchedulesPage:
+      type: object
+      properties:
+        contractId:
+          type: string
+        offset:
+          type: integer
+        limit:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/VestingSchedule"
+        note:
+          type: string
+          description: Present only in stub responses
+
+    SchedulesPageResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: "#/components/schemas/SchedulesPage"
+
+    ClaimRequest:
+      type: object
+      required: [scheduleId, beneficiary]
+      properties:
+        contractId:
+          type: string
+        scheduleId:
+          type: integer
+          minimum: 1
+          description: Must be a positive integer
+        beneficiary:
+          type: string
+        sourceAccount:
+          type: string
+          description: |
+            Optional caller public key. When present and live config exists,
+            the response includes `unsignedTransactionXdr`.
+
+    ClaimResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data:
+          type: object
+          properties:
+            scheduleId:
+              type: integer
+            beneficiary:
+              type: string
+            contractId:
+              type: string
+            unsignedTransactionXdr:
+              type: string
+              description: Base64 XDR envelope; present only when sourceAccount was supplied and live config exists
+
+    RevokeRequest:
+      type: object
+      required: [scheduleId, recipient]
+      properties:
+        contractId:
+          type: string
+        scheduleId:
+          type: integer
+          minimum: 1
+          description: Must be a positive integer
+        recipient:
+          type: string

@@ -1,0 +1,272 @@
+{
+  "info": {
+    "name": "Soroban Vesting Platform",
+    "_postman_id": "soroban-vesting-platform-v1",
+    "description": "REST API for the Soroban Token Vesting Platform.\n\nSet the `baseUrl` variable to your server address (default: http://localhost:3001).\nSet `contractId` to your deployed vesting contract ID.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3001" },
+    { "key": "contractId", "value": "" },
+    { "key": "scheduleId", "value": "1" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "GET /api/health",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Vesting — Read",
+      "item": [
+        {
+          "name": "GET /api/vesting/schedule/:id",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/vesting/schedule/{{scheduleId}}?contractId={{contractId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "vesting", "schedule", "{{scheduleId}}"],
+              "query": [{ "key": "contractId", "value": "{{contractId}}" }]
+            },
+            "description": "Returns full schedule data. Stub when live config is absent."
+          }
+        },
+        {
+          "name": "GET /api/vesting/claimable/:id",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/vesting/claimable/{{scheduleId}}?contractId={{contractId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "vesting", "claimable", "{{scheduleId}}"],
+              "query": [{ "key": "contractId", "value": "{{contractId}}" }]
+            }
+          }
+        },
+        {
+          "name": "GET /api/vesting/progress/:id",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/vesting/progress/{{scheduleId}}?contractId={{contractId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "vesting", "progress", "{{scheduleId}}"],
+              "query": [{ "key": "contractId", "value": "{{contractId}}" }]
+            },
+            "description": "Full progress snapshot: totalAmount, claimed, vested, claimable, unvested, status.\nAll amounts are strings. Maps to get_vesting_progress (no TTL bump).\nReturns a stub with zeroed amounts when live config is absent."
+          }
+        },
+        {
+          "name": "GET /api/vesting/unvested/:id",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/vesting/unvested/{{scheduleId}}?contractId={{contractId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "vesting", "unvested", "{{scheduleId}}"],
+              "query": [{ "key": "contractId", "value": "{{contractId}}" }]
+            },
+            "description": "Still-unvested token amount as a string.\nMaps to get_unvested_amount (no TTL bump).\nReturns a stub when live config is absent."
+          }
+        },
+        {
+          "name": "GET /api/vesting/schedules (default pagination)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/vesting/schedules?contractId={{contractId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "vesting", "schedules"],
+              "query": [{ "key": "contractId", "value": "{{contractId}}" }]
+            },
+            "description": "Paginated schedule list. Default limit is 50 (protects payload size).\nMaps to get_schedules_paginated (no TTL bump).\nReturns a stub with empty items when live config is absent."
+          }
+        },
+        {
+          "name": "GET /api/vesting/schedules (explicit pagination)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/vesting/schedules?offset=0&limit=10&contractId={{contractId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "vesting", "schedules"],
+              "query": [
+                { "key": "offset", "value": "0" },
+                { "key": "limit", "value": "10" },
+                { "key": "contractId", "value": "{{contractId}}" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /api/vesting/beneficiary/:addr",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/vesting/beneficiary/GABC123?contractId={{contractId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "vesting", "beneficiary", "GABC123"],
+              "query": [{ "key": "contractId", "value": "{{contractId}}" }]
+            }
+          }
+        },
+        {
+          "name": "GET /api/vesting/count",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/vesting/count?contractId={{contractId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "vesting", "count"],
+              "query": [{ "key": "contractId", "value": "{{contractId}}" }]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Vesting — Mutating",
+      "item": [
+        {
+          "name": "POST /api/vesting/schedule",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/vesting/schedule",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contractId\": \"{{contractId}}\",\n  \"from\": \"GABC...\",\n  \"beneficiary\": \"GDEF...\",\n  \"tokenAddress\": \"CTOKEN...\",\n  \"totalAmount\": 1000000,\n  \"startTime\": 1700000000,\n  \"cliffDuration\": 2592000,\n  \"totalDuration\": 31536000\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /api/vesting/claim",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/vesting/claim",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contractId\": \"{{contractId}}\",\n  \"scheduleId\": 1,\n  \"beneficiary\": \"GABC...\"\n}"
+            },
+            "description": "Add `sourceAccount` (public key) to receive `unsignedTransactionXdr` when live config is present."
+          }
+        },
+        {
+          "name": "POST /api/vesting/revoke",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/vesting/revoke",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contractId\": \"{{contractId}}\",\n  \"scheduleId\": 1,\n  \"recipient\": \"GABC...\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /api/vesting/pause",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/vesting/pause",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"contractId\": \"{{contractId}}\"}"
+            }
+          }
+        },
+        {
+          "name": "POST /api/vesting/unpause",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/vesting/unpause",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"contractId\": \"{{contractId}}\"}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Token",
+      "item": [
+        {
+          "name": "GET /api/token/info",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/token/info"
+          }
+        },
+        {
+          "name": "GET /api/token/balance/:addr",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/token/balance/GABC123"
+          }
+        },
+        {
+          "name": "GET /api/token/allowance",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/token/allowance?owner=GABC&spender=GDEF",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "token", "allowance"],
+              "query": [
+                { "key": "owner", "value": "GABC" },
+                { "key": "spender", "value": "GDEF" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /api/token/mint",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/token/mint",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"GABC...\",\n  \"amount\": 1000000\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /api/token/transfer",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/token/transfer",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"from\": \"GABC...\",\n  \"to\": \"GDEF...\",\n  \"amount\": 500000\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /api/token/approve",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/token/approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"owner\": \"GABC...\",\n  \"spender\": \"GDEF...\",\n  \"amount\": 1000000\n}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
