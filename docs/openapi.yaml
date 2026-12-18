@@ -1,302 +1,676 @@
-openapi: 3.0.3
+openapi: "3.0.3"
 info:
-  title: Soroban Vesting Platform API
-  description: |
-    REST API for the Soroban Token Vesting Platform.
+  title: "Soroban Vesting Platform API"
+  version: "1.0.0"
+  description: >
+    REST API for the Soroban Vesting Platform. The backend wraps three Soroban
+    smart contracts (Token, Vesting, Multisig) deployed on Stellar Testnet.
+    Mutating endpoints return 202 with a transaction envelope ready for signing;
+    read endpoints return live on-chain data when contract IDs are configured,
+    or documented stubs otherwise.
+  license:
+    name: MIT
 
-    Read-only vesting routes simulate the corresponding on-chain functions and
-    return a documented stub (zeroed amounts, `status: Active`, and a `.note`
-    field) when `VESTING_CONTRACT_ID` or `SOURCE_SECRET_KEY` are absent.
-  version: 1.0.0
 servers:
-  - url: http://localhost:3001
-    description: Local development
+  - url: "http://localhost:3001"
+    description: "Local development"
 
+# ── Reusable component schemas ─────────────────────────────────────────────
+components:
+  schemas:
+
+    ErrorResponse:
+      type: object
+      required: [error, code]
+      properties:
+        error:
+          type: string
+          example: "Missing required fields"
+        code:
+          type: string
+          example: "REQUEST_ERROR"
+
+    SuccessResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: "Transaction ready for signing."
+        data:
+          type: object
+          additionalProperties: true
+
+    AcceptedResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: "Transaction queued."
+        data:
+          type: object
+          additionalProperties: true
+
+    TokenInfoResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          required: [contractId, name, symbol, decimals, totalSupply, note]
+          properties:
+            contractId:
+              type: string
+              example: "CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH"
+            name:
+              type: string
+              example: "My Token"
+            symbol:
+              type: string
+              example: "MTK"
+            decimals:
+              type: integer
+              example: 7
+            totalSupply:
+              type: integer
+              format: int64
+              example: 0
+            note:
+              type: string
+              example: "Connect TOKEN_CONTRACT_ID to read live data."
+
+    VestingScheduleStub:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          required: [id, contractId, note]
+          properties:
+            id:
+              type: integer
+              format: int64
+              example: 1
+            contractId:
+              type: string
+              example: "CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF"
+            note:
+              type: string
+              example: "Connect VESTING_CONTRACT_ID and SOURCE_SECRET_KEY to read live data."
+
+    ProposalStub:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          required: [id, contractId, note]
+          properties:
+            id:
+              type: integer
+              format: int64
+              example: 1
+            contractId:
+              type: string
+              example: ""
+            note:
+              type: string
+              example: "Connect MULTISIG_CONTRACT_ID to read live data."
+
+# ── Paths ──────────────────────────────────────────────────────────────────
 paths:
+
+  # ── Health ────────────────────────────────────────────────────────────────
+
   /api/health:
     get:
-      summary: Health check
-      operationId: getHealth
       tags: [Health]
+      summary: Liveness check
+      description: >
+        Returns the server status, current timestamp, Stellar network name, and
+        the configured Soroban RPC URL.
+      operationId: getHealth
       responses:
         "200":
-          description: Server is healthy
+          description: Server is running.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/HealthResponse"
+                type: object
+                required: [status, timestamp, network, rpc]
+                properties:
+                  status:
+                    type: string
+                    example: "ok"
+                  timestamp:
+                    type: string
+                    format: date-time
+                    example: "2026-10-16T12:00:00.000Z"
+                  network:
+                    type: string
+                    example: "testnet"
+                  rpc:
+                    type: string
+                    example: "https://soroban-testnet.stellar.org"
 
-  # ── Vesting ─────────────────────────────────────────────────────────────────
+  /api/health/ready:
+    get:
+      tags: [Health]
+      summary: Readiness check
+      description: >
+        Returns whether at least one contract ID is configured. Returns 200 when
+        ready, 503 when no contract IDs are set.
+      operationId: getHealthReady
+      responses:
+        "200":
+          description: At least one contract is configured.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ready, contracts]
+                properties:
+                  ready:
+                    type: boolean
+                    example: true
+                  contracts:
+                    type: object
+                    required: [vesting, token, multisig]
+                    properties:
+                      vesting:
+                        type: boolean
+                        example: true
+                      token:
+                        type: boolean
+                        example: true
+                      multisig:
+                        type: boolean
+                        example: false
+        "503":
+          description: No contract IDs are configured.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ready, contracts]
+                properties:
+                  ready:
+                    type: boolean
+                    example: false
+                  contracts:
+                    type: object
+                    required: [vesting, token, multisig]
+                    properties:
+                      vesting:
+                        type: boolean
+                        example: false
+                      token:
+                        type: boolean
+                        example: false
+                      multisig:
+                        type: boolean
+                        example: false
+
+  # ── Vesting ───────────────────────────────────────────────────────────────
 
   /api/vesting/schedule:
     post:
-      summary: Create a vesting schedule
-      operationId: createVestingSchedule
       tags: [Vesting]
+      summary: Create a vesting schedule
+      description: >
+        Builds and returns an unsigned Soroban transaction for `create_schedule`.
+        The caller must sign and submit it to the network.
+      operationId: postVestingSchedule
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateScheduleRequest"
+              type: object
+              required: [from, beneficiary, tokenAddress, totalAmount, totalDuration]
+              properties:
+                contractId:
+                  type: string
+                  description: Override the server-configured vesting contract ID.
+                from:
+                  type: string
+                  example: "GABC..."
+                beneficiary:
+                  type: string
+                  example: "GDEF..."
+                tokenAddress:
+                  type: string
+                  example: "CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH"
+                totalAmount:
+                  type: number
+                  example: 1000000
+                startTime:
+                  type: integer
+                  format: int64
+                  description: Unix timestamp for schedule start. Defaults to now.
+                cliffDuration:
+                  type: integer
+                  format: int64
+                  description: Cliff period in seconds. Defaults to 0.
+                totalDuration:
+                  type: integer
+                  format: int64
+                  example: 126144000
       responses:
         "202":
-          description: Schedule creation queued
+          description: Schedule creation queued; sign and submit the returned transaction.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CreateScheduleResponse"
+                $ref: "#/components/schemas/AcceptedResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /api/vesting/schedule/{id}:
     get:
-      summary: Get schedule details
-      operationId: getVestingSchedule
       tags: [Vesting]
+      summary: Get schedule by ID
+      description: Returns on-chain schedule data for the given schedule ID.
+      operationId: getVestingSchedule
       parameters:
-        - $ref: "#/components/parameters/ScheduleId"
-        - $ref: "#/components/parameters/ContractIdQuery"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+          example: 1
+        - name: contractId
+          in: query
+          schema:
+            type: string
       responses:
         "200":
-          description: Schedule data (stub or live)
+          description: Schedule data (or stub when contract ID is not set).
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/VestingScheduleResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
+                $ref: "#/components/schemas/VestingScheduleStub"
 
   /api/vesting/claimable/{id}:
     get:
+      tags: [Vesting]
       summary: Get claimable amount for a schedule
-      operationId: getClaimable
-      tags: [Vesting]
+      description: Simulates `get_claimable` for the given schedule ID.
+      operationId: getVestingClaimable
       parameters:
-        - $ref: "#/components/parameters/ScheduleId"
-        - $ref: "#/components/parameters/ContractIdQuery"
-      responses:
-        "200":
-          description: Claimable amount
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ClaimableResponse"
-
-  /api/vesting/progress/{id}:
-    get:
-      summary: Full progress snapshot for a schedule
-      description: |
-        Returns totalAmount, claimed, vested, claimable, unvested and status.
-        All amounts are strings to preserve i128 precision.
-        Maps to the contract's `get_vesting_progress` read-only view (no TTL bump).
-        Returns a stub with zeroed amounts when live configuration is absent.
-      operationId: getVestingProgress
-      tags: [Vesting]
-      parameters:
-        - $ref: "#/components/parameters/ScheduleId"
-        - $ref: "#/components/parameters/ContractIdQuery"
-      responses:
-        "200":
-          description: Progress snapshot (stub or live)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/VestingProgressResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-
-  /api/vesting/unvested/{id}:
-    get:
-      summary: Still-unvested amount for a schedule
-      description: |
-        Returns the unvested token amount as a string.
-        Maps to the contract's `get_unvested_amount` read-only view (no TTL bump).
-        Returns a stub when live configuration is absent.
-      operationId: getUnvested
-      tags: [Vesting]
-      parameters:
-        - $ref: "#/components/parameters/ScheduleId"
-        - $ref: "#/components/parameters/ContractIdQuery"
-      responses:
-        "200":
-          description: Unvested amount (stub or live)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/UnvestedAmountResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-
-  /api/vesting/schedules:
-    get:
-      summary: Paginated list of schedules
-      description: |
-        Maps to the contract's `get_schedules_paginated` read-only view (no TTL bump).
-
-        **Default limit is 50.** This bound protects the JSON payload size.
-        Clients must supply explicit `offset` and `limit` to page through results.
-        `limit` must not exceed 50.
-      operationId: getSchedulesPaginated
-      tags: [Vesting]
-      parameters:
-        - name: offset
-          in: query
+        - name: id
+          in: path
+          required: true
           schema:
             type: integer
-            minimum: 0
-            default: 0
-          description: Starting schedule index (non-negative integer)
-        - name: limit
+            format: int64
+          example: 1
+        - name: contractId
           in: query
           schema:
-            type: integer
-            minimum: 1
-            maximum: 50
-            default: 50
-          description: Page size (1–50; default 50)
-        - $ref: "#/components/parameters/ContractIdQuery"
+            type: string
       responses:
         "200":
-          description: Page of schedules (stub or live)
+          description: Claimable amount (or 0 stub when contract is not configured).
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SchedulesPageResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required: [scheduleId, claimableAmount, note]
+                    properties:
+                      scheduleId:
+                        type: integer
+                        format: int64
+                        example: 1
+                      claimableAmount:
+                        type: integer
+                        format: int64
+                        example: 0
+                      note:
+                        type: string
+                        example: "Set VESTING_CONTRACT_ID to query live contract."
 
   /api/vesting/claim:
     post:
-      summary: Claim vested tokens
-      operationId: claimVesting
       tags: [Vesting]
+      summary: Claim vested tokens
+      description: >
+        Builds and returns an unsigned transaction for `claim`. The beneficiary
+        must sign and submit it.
+      operationId: postVestingClaim
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ClaimRequest"
+              type: object
+              required: [scheduleId, beneficiary]
+              properties:
+                contractId:
+                  type: string
+                scheduleId:
+                  type: string
+                  example: "1"
+                beneficiary:
+                  type: string
+                  example: "GDEF..."
       responses:
         "202":
-          description: Claim transaction ready for signing
+          description: Claim transaction ready for signing.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ClaimResponse"
+                $ref: "#/components/schemas/AcceptedResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /api/vesting/revoke:
     post:
-      summary: Revoke a schedule (admin)
-      operationId: revokeVesting
       tags: [Vesting]
+      summary: Revoke a vesting schedule (admin)
+      description: >
+        Builds and returns an unsigned transaction for `revoke`. Unvested tokens
+        are returned to `recipient`. Must be signed by the vesting admin.
+      operationId: postVestingRevoke
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/RevokeRequest"
+              type: object
+              required: [scheduleId, recipient]
+              properties:
+                contractId:
+                  type: string
+                scheduleId:
+                  type: string
+                  example: "1"
+                recipient:
+                  type: string
+                  example: "GABC..."
       responses:
         "202":
-          description: Revoke transaction ready for signing
+          description: Revoke transaction ready for signing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /api/vesting/pause:
     post:
-      summary: Pause the vesting contract (admin)
-      operationId: pauseVesting
       tags: [Vesting]
+      summary: Pause vesting contract (admin)
+      operationId: postVestingPause
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                contractId:
+                  type: string
       responses:
         "202":
-          description: Pause transaction ready
+          description: Pause transaction ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedResponse"
 
   /api/vesting/unpause:
     post:
-      summary: Unpause the vesting contract (admin)
-      operationId: unpauseVesting
       tags: [Vesting]
+      summary: Unpause vesting contract (admin)
+      operationId: postVestingUnpause
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                contractId:
+                  type: string
       responses:
         "202":
-          description: Unpause transaction ready
+          description: Unpause transaction ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedResponse"
 
   /api/vesting/beneficiary/{addr}:
     get:
-      summary: List schedule IDs for a beneficiary
-      operationId: getBeneficiarySchedules
       tags: [Vesting]
+      summary: List schedules for a beneficiary
+      description: Returns all schedule IDs associated with the given Stellar address.
+      operationId: getVestingBeneficiary
       parameters:
         - name: addr
           in: path
           required: true
           schema:
             type: string
+          example: "GDEF..."
+        - name: contractId
+          in: query
+          schema:
+            type: string
       responses:
         "200":
-          description: Schedule ID list
+          description: Beneficiary schedule list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required: [beneficiary, scheduleIds, contractId]
+                    properties:
+                      beneficiary:
+                        type: string
+                        example: "GDEF..."
+                      scheduleIds:
+                        type: array
+                        items:
+                          type: integer
+                          format: int64
+                        example: []
+                      contractId:
+                        type: string
+                        example: ""
 
   /api/vesting/count:
     get:
-      summary: Total schedule count
-      operationId: getScheduleCount
       tags: [Vesting]
+      summary: Total schedule count
+      description: Returns the total number of vesting schedules created on this contract.
+      operationId: getVestingCount
+      parameters:
+        - name: contractId
+          in: query
+          schema:
+            type: string
       responses:
         "200":
-          description: Count
+          description: Schedule count.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required: [count, contractId]
+                    properties:
+                      count:
+                        type: integer
+                        example: 0
+                      contractId:
+                        type: string
+                        example: ""
 
-  # ── Token ────────────────────────────────────────────────────────────────────
+  # ── Token ─────────────────────────────────────────────────────────────────
 
   /api/token/info:
     get:
-      summary: Token info (name, symbol, decimals, supply)
-      operationId: getTokenInfo
       tags: [Token]
+      summary: Token metadata
+      description: Returns name, symbol, decimals, and total supply of the configured token contract.
+      operationId: getTokenInfo
       responses:
         "200":
-          description: Token metadata
+          description: Token info (or stub when contract is not configured).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenInfoResponse"
 
   /api/token/balance/{addr}:
     get:
-      summary: Token balance for address
-      operationId: getTokenBalance
       tags: [Token]
+      summary: Token balance for an address
+      operationId: getTokenBalance
       parameters:
         - name: addr
           in: path
           required: true
           schema:
             type: string
+          example: "GABC..."
       responses:
         "200":
-          description: Balance
+          description: Balance result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required: [address, balance, contractId]
+                    properties:
+                      address:
+                        type: string
+                        example: "GABC..."
+                      balance:
+                        type: integer
+                        format: int64
+                        example: 0
+                      contractId:
+                        type: string
+                        example: ""
 
   /api/token/allowance:
     get:
-      summary: Allowance
-      operationId: getTokenAllowance
       tags: [Token]
+      summary: Spending allowance
+      description: Returns the allowance granted by `owner` to `spender`.
+      operationId: getTokenAllowance
       parameters:
         - name: owner
           in: query
           required: true
           schema:
             type: string
+          example: "GABC..."
         - name: spender
           in: query
           required: true
           schema:
             type: string
+          example: "GDEF..."
       responses:
         "200":
-          description: Allowance
+          description: Allowance result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required: [owner, spender, allowance, contractId]
+                    properties:
+                      owner:
+                        type: string
+                        example: "GABC..."
+                      spender:
+                        type: string
+                        example: "GDEF..."
+                      allowance:
+                        type: integer
+                        format: int64
+                        example: 0
+                      contractId:
+                        type: string
+                        example: ""
+        "400":
+          description: Missing required query parameters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /api/token/mint:
     post:
-      summary: Mint tokens (admin)
-      operationId: mintTokens
       tags: [Token]
+      summary: Mint tokens (admin)
+      operationId: postTokenMint
       requestBody:
         required: true
         content:
@@ -305,22 +679,33 @@ paths:
               type: object
               required: [to, amount]
               properties:
+                contractId:
+                  type: string
                 to:
                   type: string
+                  example: "GABC..."
                 amount:
-                  type: [number, string]
-                  description: Must be strictly positive
+                  type: number
+                  example: 1000000
       responses:
         "202":
-          description: Mint transaction ready
+          description: Mint transaction ready for signing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /api/token/burn:
     post:
-      summary: Burn tokens
-      operationId: burnTokens
       tags: [Token]
+      summary: Burn tokens
+      operationId: postTokenBurn
       requestBody:
         required: true
         content:
@@ -329,22 +714,33 @@ paths:
               type: object
               required: [from, amount]
               properties:
+                contractId:
+                  type: string
                 from:
                   type: string
+                  example: "GABC..."
                 amount:
-                  type: [number, string]
-                  description: Must be strictly positive
+                  type: number
+                  example: 500000
       responses:
         "202":
-          description: Burn transaction ready
+          description: Burn transaction ready for signing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /api/token/transfer:
     post:
-      summary: Transfer tokens
-      operationId: transferTokens
       tags: [Token]
+      summary: Transfer tokens
+      operationId: postTokenTransfer
       requestBody:
         required: true
         content:
@@ -371,6 +767,36 @@ paths:
       summary: Approve spender
       operationId: approveToken
       tags: [Token]
+                contractId:
+                  type: string
+                from:
+                  type: string
+                  example: "GABC..."
+                to:
+                  type: string
+                  example: "GDEF..."
+                amount:
+                  type: number
+                  example: 100000
+      responses:
+        "202":
+          description: Transfer transaction ready for signing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedResponse"
+        "400":
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/token/approve:
+    post:
+      tags: [Token]
+      summary: Approve spending allowance
+      operationId: postTokenApprove
       requestBody:
         required: true
         content:
@@ -379,289 +805,395 @@ paths:
               type: object
               required: [owner, spender, amount]
               properties:
+                contractId:
+                  type: string
                 owner:
                   type: string
+                  example: "GABC..."
                 spender:
                   type: string
+                  example: "GDEF..."
                 amount:
-                  type: [number, string]
-                  description: Must be non-negative (zero resets the allowance)
+                  type: number
+                  example: 100000
       responses:
         "202":
-          description: Approve transaction ready
+          description: Approve transaction ready for signing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedResponse"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
-components:
-  parameters:
-    ScheduleId:
-      name: id
-      in: path
-      required: true
-      schema:
-        type: integer
-        minimum: 1
-      description: Positive integer schedule ID
-    ContractIdQuery:
-      name: contractId
-      in: query
-      required: false
-      schema:
-        type: string
-      description: Contract ID; falls back to VESTING_CONTRACT_ID env
+  /api/token/pause:
+    post:
+      tags: [Token]
+      summary: Pause token contract (admin)
+      operationId: postTokenPause
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                contractId:
+                  type: string
+      responses:
+        "202":
+          description: Pause transaction ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedResponse"
 
-  responses:
-    BadRequest:
-      description: Validation error
-      content:
-        application/json:
+  /api/token/unpause:
+    post:
+      tags: [Token]
+      summary: Unpause token contract (admin)
+      operationId: postTokenUnpause
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                contractId:
+                  type: string
+      responses:
+        "202":
+          description: Unpause transaction ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedResponse"
+
+  # ── Multisig ──────────────────────────────────────────────────────────────
+
+  /api/multisig/proposal:
+    post:
+      tags: [Multisig]
+      summary: Submit a multisig proposal
+      description: >
+        Builds and returns an unsigned transaction for `submit`. The proposer
+        must be an owner of the multisig contract.
+      operationId: postMultisigProposal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [proposer, description]
+              properties:
+                contractId:
+                  type: string
+                proposer:
+                  type: string
+                  example: "GABC..."
+                description:
+                  type: string
+                  example: "Pause vesting contract for security review"
+      responses:
+        "202":
+          description: Proposal submission transaction ready for signing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedResponse"
+        "400":
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/multisig/proposal/{id}:
+    get:
+      tags: [Multisig]
+      summary: Get proposal by ID
+      operationId: getMultisigProposal
+      parameters:
+        - name: id
+          in: path
+          required: true
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
+            type: integer
+            format: int64
+          example: 1
+        - name: contractId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Proposal data (or stub when contract is not configured).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposalStub"
 
-  schemas:
-    ErrorResponse:
-      type: object
-      required: [error, code]
-      properties:
-        error:
-          type: string
-        code:
-          type: string
+  /api/multisig/confirm:
+    post:
+      tags: [Multisig]
+      summary: Confirm a proposal
+      operationId: postMultisigConfirm
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [owner, proposalId]
+              properties:
+                contractId:
+                  type: string
+                owner:
+                  type: string
+                  example: "GABC..."
+                proposalId:
+                  type: string
+                  example: "1"
+      responses:
+        "202":
+          description: Confirm transaction ready for signing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedResponse"
+        "400":
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
-    HealthResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        data:
-          type: object
-          properties:
-            status:
-              type: string
-            timestamp:
-              type: string
+  /api/multisig/revoke-confirm:
+    post:
+      tags: [Multisig]
+      summary: Revoke a confirmation
+      operationId: postMultisigRevokeConfirm
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [owner, proposalId]
+              properties:
+                contractId:
+                  type: string
+                owner:
+                  type: string
+                  example: "GABC..."
+                proposalId:
+                  type: string
+                  example: "1"
+      responses:
+        "202":
+          description: Revoke-confirmation transaction ready for signing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedResponse"
+        "400":
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
-    CreateScheduleRequest:
-      type: object
-      required: [from, beneficiary, tokenAddress, totalAmount, totalDuration]
-      properties:
-        contractId:
-          type: string
-        from:
-          type: string
-        beneficiary:
-          type: string
-        tokenAddress:
-          type: string
-        totalAmount:
-          type: [number, string]
-          description: Must be strictly positive
-        startTime:
-          type: number
-          description: Unix timestamp; defaults to current time
-        cliffDuration:
-          type: number
-          description: Seconds; must not exceed totalDuration
-        totalDuration:
-          type: number
-          description: Seconds; must be positive
+  /api/multisig/execute:
+    post:
+      tags: [Multisig]
+      summary: Execute a confirmed proposal
+      description: >
+        Permissionless once the confirmation threshold is met. Dispatches the
+        `ProposalAction` (cross-contract call or owner-set change).
+      operationId: postMultisigExecute
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [proposalId]
+              properties:
+                contractId:
+                  type: string
+                proposalId:
+                  type: string
+                  example: "1"
+      responses:
+        "202":
+          description: Execute transaction ready for signing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedResponse"
+        "400":
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
-    CreateScheduleResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        message:
-          type: string
-        data:
-          type: object
+  /api/multisig/cancel:
+    post:
+      tags: [Multisig]
+      summary: Cancel a pending proposal
+      description: Can only be called by the proposer of the given proposal.
+      operationId: postMultisigCancel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [caller, proposalId]
+              properties:
+                contractId:
+                  type: string
+                caller:
+                  type: string
+                  example: "GABC..."
+                proposalId:
+                  type: string
+                  example: "1"
+      responses:
+        "202":
+          description: Cancel transaction ready for signing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedResponse"
+        "400":
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
-    VestingSchedule:
-      type: object
-      properties:
-        id:
-          type: integer
-        contractId:
-          type: string
-        beneficiary:
-          type: string
-          nullable: true
-        token:
-          type: string
-          nullable: true
-        totalAmount:
-          type: string
-          description: i128 serialised as string
-        claimedAmount:
-          type: string
-          description: i128 serialised as string
-        startTime:
-          type: integer
-        cliffDuration:
-          type: integer
-        totalDuration:
-          type: integer
-        status:
-          type: string
-          enum: [Active, Completed, Revoked]
-        note:
-          type: string
-          description: Present only in stub responses
+  /api/multisig/owners:
+    get:
+      tags: [Multisig]
+      summary: Get current owner list
+      operationId: getMultisigOwners
+      parameters:
+        - name: contractId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Owner list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required: [owners, contractId]
+                    properties:
+                      owners:
+                        type: array
+                        items:
+                          type: string
+                        example: []
+                      contractId:
+                        type: string
+                        example: ""
 
-    VestingScheduleResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        data:
-          $ref: "#/components/schemas/VestingSchedule"
+  /api/multisig/threshold:
+    get:
+      tags: [Multisig]
+      summary: Get confirmation threshold
+      operationId: getMultisigThreshold
+      parameters:
+        - name: contractId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Threshold value.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required: [threshold, contractId]
+                    properties:
+                      threshold:
+                        type: integer
+                        example: 2
+                      contractId:
+                        type: string
+                        example: ""
 
-    ClaimableResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        data:
-          type: object
-          properties:
-            scheduleId:
-              type: integer
-            claimableAmount:
-              type: string
-            note:
-              type: string
+  /api/multisig/count:
+    get:
+      tags: [Multisig]
+      summary: Total proposal count
+      operationId: getMultisigCount
+      parameters:
+        - name: contractId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Proposal count.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required: [count, contractId]
+                    properties:
+                      count:
+                        type: integer
+                        example: 0
+                      contractId:
+                        type: string
+                        example: ""
 
-    VestingProgress:
-      type: object
-      properties:
-        id:
-          type: integer
-        contractId:
-          type: string
-        totalAmount:
-          type: string
-          description: i128 serialised as string
-        claimed:
-          type: string
-          description: i128 serialised as string
-        vested:
-          type: string
-          description: i128 serialised as string
-        claimable:
-          type: string
-          description: i128 serialised as string
-        unvested:
-          type: string
-          description: i128 serialised as string
-        status:
-          type: string
-          enum: [Active, Completed, Revoked]
-        note:
-          type: string
-          description: Present only in stub responses
+# ── Tags ───────────────────────────────────────────────────────────────────
+tags:
+  - name: Health
+    description: Liveness and readiness probes.
+  - name: Vesting
+    description: >
+      Linear token vesting with cliff, claim, revoke, and pause operations.
+      Maps to `contracts/vesting`.
+  - name: Token
+    description: >
+      SEP-0041 fungible token operations (mint, burn, transfer, approve).
+      Maps to `contracts/token`.
+  - name: Multisig
+    description: >
+      N-of-M governance proposals (submit, confirm, execute, cancel).
+      Maps to `contracts/multisig`.
 
-    VestingProgressResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        data:
-          $ref: "#/components/schemas/VestingProgress"
 
-    UnvestedAmount:
-      type: object
-      properties:
-        id:
-          type: integer
-        contractId:
-          type: string
-        unvested:
-          type: string
-          description: i128 serialised as string
-        note:
-          type: string
-          description: Present only in stub responses
-
-    UnvestedAmountResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        data:
-          $ref: "#/components/schemas/UnvestedAmount"
-
-    SchedulesPage:
-      type: object
-      properties:
-        contractId:
-          type: string
-        offset:
-          type: integer
-        limit:
-          type: integer
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/VestingSchedule"
-        note:
-          type: string
-          description: Present only in stub responses
-
-    SchedulesPageResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        data:
-          $ref: "#/components/schemas/SchedulesPage"
-
-    ClaimRequest:
-      type: object
-      required: [scheduleId, beneficiary]
-      properties:
-        contractId:
-          type: string
-        scheduleId:
-          type: integer
-          minimum: 1
-          description: Must be a positive integer
-        beneficiary:
-          type: string
-        sourceAccount:
-          type: string
-          description: |
-            Optional caller public key. When present and live config exists,
-            the response includes `unsignedTransactionXdr`.
-
-    ClaimResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-        message:
-          type: string
-        data:
-          type: object
-          properties:
-            scheduleId:
-              type: integer
-            beneficiary:
-              type: string
-            contractId:
-              type: string
-            unsignedTransactionXdr:
-              type: string
-              description: Base64 XDR envelope; present only when sourceAccount was supplied and live config exists
-
-    RevokeRequest:
-      type: object
-      required: [scheduleId, recipient]
-      properties:
-        contractId:
-          type: string
-        scheduleId:
-          type: integer
-          minimum: 1
-          description: Must be a positive integer
-        recipient:
-          type: string

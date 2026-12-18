@@ -1,158 +1,95 @@
 /**
- * TypeScript type definitions for the Soroban Vesting Platform API.
+ * TypeScript type definitions for the Vesting API.
  *
- * All amount fields that map to Soroban i128 values are serialised as strings
- * so large values survive JSON.  Clients must parse them with BigInt() or a
- * big-number library before performing arithmetic.
+ * These types match the JSON shapes returned by the backend vesting routes
+ * (`backend/src/routes/vesting.js`) and reflect the on-chain `VestingSchedule`
+ * struct defined in `contracts/vesting/src/lib.rs`.
+ *
+ * Token amounts are serialised as strings to avoid JavaScript's 53-bit integer
+ * limit on `i128` values from the contract.
  */
 
-// ── Shared ───────────────────────────────────────────────────────────────────
+// ---------------------------------------------------------------------------
+// Core domain types
+// ---------------------------------------------------------------------------
 
-/** The lifecycle status of a vesting schedule. */
-export type ScheduleStatus = 'Active' | 'Completed' | 'Revoked';
-
-// ── Schedule ─────────────────────────────────────────────────────────────────
+/** Lifecycle status of a vesting schedule (matches the on-chain ScheduleStatus enum). */
+export type ScheduleStatus = 'Active' | 'Revoked' | 'Completed';
 
 /**
- * Full schedule data as returned by GET /api/vesting/schedule/:id.
+ * A single vesting schedule as returned by GET /api/vesting/schedule/:id.
  *
- * Both the stub branch (note present) and the live branch share this shape,
- * so clients can parse either without branching on the response.
- *
- * stub branch: amounts are "0", beneficiary/token are null, note is present.
- * live branch: amounts are real i128 strings, beneficiary/token are set.
+ * Mirrors VestingSchedule in contracts/vesting/src/lib.rs:
+ *   - id               u64   → number
+ *   - beneficiary      Address → string (Stellar account or contract ID)
+ *   - token            Address → string
+ *   - total_amount     i128  → string (avoid 53-bit JS limit)
+ *   - claimed_amount   i128  → string
+ *   - start_time       u64   → number (Unix timestamp in seconds)
+ *   - cliff_duration   u64   → number (seconds)
+ *   - total_duration   u64   → number (seconds)
+ *   - status           ScheduleStatus
  */
 export interface VestingSchedule {
-  /** Schedule ID (u64 on-chain, number here). */
   id: number;
-  contractId: string;
-  /** Beneficiary Stellar address; null in stub responses. */
-  beneficiary: string | null;
-  /** Token contract ID; null in stub responses. */
-  token: string | null;
-  /** Total scheduled amount as an i128 string. */
+  beneficiary: string;
+  token: string;
   totalAmount: string;
-  /** Amount already claimed as an i128 string. */
   claimedAmount: string;
-  /** Schedule start time (Unix timestamp). */
   startTime: number;
-  /** Cliff duration in seconds. */
   cliffDuration: number;
-  /** Total vesting duration in seconds. */
   totalDuration: number;
   status: ScheduleStatus;
-  /** Explanatory note; present only in stub responses. */
-  note?: string;
 }
 
-// ── Progress ─────────────────────────────────────────────────────────────────
-
-/**
- * Full progress snapshot as returned by GET /api/vesting/progress/:id.
- *
- * Maps to the contract's get_vesting_progress read-only view.
- * All amount fields are i128 strings.
- *
- * stub branch: all amounts are "0", status is Active, note is present.
- */
-export interface VestingProgress {
-  id: number;
-  contractId: string;
-  /** Total scheduled amount as an i128 string. */
-  totalAmount: string;
-  /** Amount already claimed as an i128 string. */
-  claimed: string;
-  /** Amount vested so far (claimed + claimable) as an i128 string. */
-  vested: string;
-  /** Currently claimable amount (vested − claimed) as an i128 string. */
-  claimable: string;
-  /** Amount not yet vested as an i128 string. */
-  unvested: string;
-  status: ScheduleStatus;
-  /** Explanatory note; present only in stub responses. */
-  note?: string;
+/** Claimable-amount response returned by GET /api/vesting/claimable/:id. */
+export interface ClaimableAmount {
+  scheduleId: number;
+  claimableAmount: string;
 }
 
-// ── Unvested ──────────────────────────────────────────────────────────────────
-
-/**
- * Unvested amount as returned by GET /api/vesting/unvested/:id.
- *
- * Maps to the contract's get_unvested_amount read-only view.
- *
- * stub branch: unvested is "0", note is present.
- */
-export interface UnvestedAmount {
-  id: number;
-  contractId: string;
-  /** Still-unvested token amount as an i128 string. */
-  unvested: string;
-  /** Explanatory note; present only in stub responses. */
-  note?: string;
-}
-
-// ── Paginated schedules ───────────────────────────────────────────────────────
-
-/**
- * A page of schedule summaries as returned by GET /api/vesting/schedules.
- *
- * Maps to the contract's get_schedules_paginated read-only view.
- * Default limit is 50; limit must not exceed 50.
- *
- * stub branch: items is [], note is present.
- */
-export interface SchedulesPage {
-  contractId: string;
-  /** Starting index of this page. */
-  offset: number;
-  /** Page size requested (1–50). */
-  limit: number;
-  items: VestingSchedule[];
-  /** Explanatory note; present only in stub responses. */
-  note?: string;
-}
-
-// ── API response wrappers ─────────────────────────────────────────────────────
-
-export interface ApiSuccess<T> {
-  success: true;
-  data: T;
-}
-
-export interface ApiError {
-  success?: false;
-  error: string;
-  code: string;
-}
-
-export type VestingScheduleResponse = ApiSuccess<VestingSchedule>;
-export type VestingProgressResponse = ApiSuccess<VestingProgress>;
-export type UnvestedAmountResponse = ApiSuccess<UnvestedAmount>;
-export type SchedulesPageResponse = ApiSuccess<SchedulesPage>;
-
-// ── Claim ─────────────────────────────────────────────────────────────────────
-
-export interface ClaimRequestBody {
+/** Parameters for creating a vesting schedule (POST /api/vesting/schedule body). */
+export interface CreateScheduleParams {
   contractId?: string;
-  /** Positive integer schedule ID. */
-  scheduleId: number;
+  /** Address of the account funding the schedule. */
+  from: string;
+  /** Address that will receive vested tokens. */
   beneficiary: string;
-  /**
-   * Optional caller public key.  When present and live contract configuration
-   * exists, the response includes unsignedTransactionXdr.
-   */
-  sourceAccount?: string;
+  /** Token contract address. */
+  tokenAddress: string;
+  /** Total amount to lock (i128 as string). */
+  totalAmount: string;
+  /** Schedule start time (Unix timestamp, seconds). Defaults to now when omitted. */
+  startTime?: number;
+  /** Seconds before anything vests. 0 for no cliff. */
+  cliffDuration?: number;
+  /** Total seconds over which tokens vest linearly. */
+  totalDuration: number;
 }
 
-export interface ClaimResponseData {
-  scheduleId: number;
+/** Beneficiary schedule list returned by GET /api/vesting/beneficiary/:addr. */
+export interface BeneficiarySchedules {
   beneficiary: string;
-  contractId: string;
-  /**
-   * Base64-encoded unsigned Soroban transaction XDR.
-   * Present only when sourceAccount was supplied and live config exists.
-   */
-  unsignedTransactionXdr?: string;
+  scheduleIds: number[];
 }
 
-export type ClaimResponse = ApiSuccess<ClaimResponseData>;
+/** Schedule count returned by GET /api/vesting/count. */
+export interface ScheduleCount {
+  count: number;
+}
+
+// ---------------------------------------------------------------------------
+// Shared API envelope
+// ---------------------------------------------------------------------------
+
+/**
+ * Standard API response wrapper used by every backend route.
+ *
+ * On success `success` is `true` and `data` holds the result.
+ * On failure `success` is `false` and `error` describes what went wrong.
+ */
+export interface ApiResponse<T> {
+  success: boolean;
+  data: T;
+  error?: string;
+}
