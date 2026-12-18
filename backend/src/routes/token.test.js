@@ -306,6 +306,41 @@ describe('Token routes', () => {
       expect(res.status).toBe(400);
       expect(res.body.error).toMatch(/to/i);
     });
+
+    it('returns 400 when amount is zero', async () => {
+      const res = await request(app)
+        .post('/api/token/transfer')
+        .send({ from: 'GABC', to: 'GDEF', amount: 0 });
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when amount is negative', async () => {
+      const res = await request(app)
+        .post('/api/token/transfer')
+        .send({ from: 'GABC', to: 'GDEF', amount: -5 });
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when amount is a non-numeric string', async () => {
+      const res = await request(app)
+        .post('/api/token/transfer')
+        .send({ from: 'GABC', to: 'GDEF', amount: 'abc' });
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when amount is a boolean', async () => {
+      const res = await request(app)
+        .post('/api/token/transfer')
+        .send({ from: 'GABC', to: 'GDEF', amount: true });
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 202 when amount is a numeric string', async () => {
+      const res = await request(app)
+        .post('/api/token/transfer')
+        .send({ from: 'GABC', to: 'GDEF', amount: '100' });
+      expect(res.status).toBe(202);
+    });
   });
 
   // ── approve ─────────────────────────────────────────────────────────────────
@@ -408,6 +443,34 @@ describe('Token routes', () => {
         .send({ from: 'GABC', amount: -100 });
       expect(resNegative.status).toBe(400);
       expect(resNegative.body).toHaveProperty('error');
+    });
+
+    it('accepts zero amount (allowance reset)', async () => {
+      const res = await request(app)
+        .post('/api/token/approve')
+        .send({ owner: 'GABC', spender: 'GDEF', amount: 0 });
+      expect(res.status).toBe(202);
+    });
+
+    it('returns 400 when amount is negative', async () => {
+      const res = await request(app)
+        .post('/api/token/approve')
+        .send({ owner: 'GABC', spender: 'GDEF', amount: -1 });
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when amount is a non-numeric string', async () => {
+      const res = await request(app)
+        .post('/api/token/approve')
+        .send({ owner: 'GABC', spender: 'GDEF', amount: 'abc' });
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when amount is a boolean', async () => {
+      const res = await request(app)
+        .post('/api/token/approve')
+        .send({ owner: 'GABC', spender: 'GDEF', amount: false });
+      expect(res.status).toBe(400);
     });
   });
 
