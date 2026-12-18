@@ -445,21 +445,54 @@ router.post('/schedule', contractIdMiddleware, async (req, res, next) => {
 
 /**
  * POST /api/vesting/claim
- * Body: { contractId, scheduleId, beneficiary }
+ * Body: { contractId, scheduleId, beneficiary, sourceAccount? }
+ *
+ * When sourceAccount (a Stellar public key) is supplied and live contract
+ * configuration exists (VESTING_CONTRACT_ID + STELLAR_RPC_URL reachable),
+ * the route assembles an unsigned Soroban transaction envelope and returns its
+ * base64 XDR as unsignedTransactionXdr.  The server never signs anything and
+ * never reads a secret key; signing belongs to the caller.
+ *
+ * Without sourceAccount the response shape is unchanged so existing clients
+ * are unaffected.
  */
 router.post('/claim', contractIdMiddleware, async (req, res, next) => {
   try {
-    const { scheduleId, beneficiary } = req.body;
-    if (scheduleId === undefined || scheduleId === null || scheduleId === '') {
-      return res.status(400).json({ error: 'scheduleId and beneficiary are required' });
-    }
-    if (!beneficiary) {
+    const { scheduleId, beneficiary, sourceAccount } = req.body;
+    if (!scheduleId || !beneficiary) {
       return res.status(400).json({ error: 'scheduleId and beneficiary are required' });
     }
     if (!validateStellarAddress(beneficiary)) {
       return res.status(400).json({ error: 'invalid Stellar address: beneficiary' });
     }
     logger.info(`claim scheduleId=${scheduleId} by=${beneficiary}`);
+
+    const isLive = !!(process.env.VESTING_CONTRACT_ID && sourceAccount);
+
+    if (isLive) {
+      try {
+        const unsignedTransactionXdr = await buildUnsignedTransaction({
+          contractId: req.contractId,
+          method: 'claim',
+          args: [nativeToScVal(BigInt(scheduleId), { type: 'u64' })],
+          sourcePublicKey: sourceAccount,
+        });
+        return res.status(202).json({
+          success: true,
+          message: 'Claim transaction ready for signing.',
+          data: {
+            scheduleId,
+            beneficiary,
+            contractId: req.contractId,
+            unsignedTransactionXdr,
+          },
+        });
+      } catch (buildErr) {
+        logger.error(`buildUnsignedTransaction failed for claim: ${buildErr.message}`);
+        return next(buildErr);
+      }
+    }
+
     res.status(202).json({
       success: true,
       message: 'Claim transaction ready for signing.',

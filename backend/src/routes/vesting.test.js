@@ -265,12 +265,14 @@ describe('Vesting routes', () => {
 
   // ── POST /claim ────────────────────────────────────────────────────────────
   describe('POST /api/vesting/claim', () => {
-    it('returns 202 with valid body', async () => {
+    it('returns 202 with valid body (no sourceAccount)', async () => {
       const res = await request(app)
         .post('/api/vesting/claim')
         .send({ scheduleId: 1, beneficiary: VALID_ADDRESS });
       expect(res.status).toBe(202);
       expect(res.body.success).toBe(true);
+      // Without sourceAccount the previous shape is unchanged
+      expect(res.body.data).not.toHaveProperty('unsignedTransactionXdr');
     });
 
     it('returns 400 when beneficiary is an invalid Stellar address', async () => {

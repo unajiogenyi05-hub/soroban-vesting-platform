@@ -978,6 +978,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#96). Points to the README "Rounding behavior" section and explains that the
   fractional remainder (dust) is released only when `elapsed >= total_duration`.
 
+### Added — 2026-12-18
+
+- backend/src/services/stellar.js: `buildUnsignedTransaction({ contractId, method, args, sourcePublicKey })` (#506). Loads the account via the public key, builds the contract call operation, runs a preflight simulation to obtain Soroban data for fee estimation, attaches that data with `SorobanRpc.assembleTransaction`, and returns the base64 XDR of the built-but-unsigned envelope. The function never signs anything and never reads a secret key.
+
+- backend/src/routes/vesting.js: `POST /api/vesting/claim` now accepts an optional `sourceAccount` public key in the request body (#506). When `sourceAccount` is present and `VESTING_CONTRACT_ID` is set, the route calls `buildUnsignedTransaction` with `method: 'claim'` and the encoded `schedule_id` argument and returns `unsignedTransactionXdr` inside `data`. Without `sourceAccount` the response shape is unchanged so existing clients are unaffected. A simulation failure surfaces as a 500 through the central error handler. Closes #506.
+
+### Added — 2026-10-16
+
+- contracts/vesting/README.md: "Rounding behavior" section (#96). Documents
+  that `vested_amount` uses integer (floor) division
+  (`elapsed * total_amount / total_duration`), explains dust accumulation until
+  schedule completion, includes a worked example (99-token / 100-second
+  schedule), and adds integrator notes. Linked from the `vested_amount` source
+  comment.
+
+- contracts/vesting/src/lib.rs: inline `// Note:` comment in `vested_amount()`
+  (#96). Points to the README "Rounding behavior" section and explains that the
+  fractional remainder (dust) is released only when `elapsed >= total_duration`.
+
 ### Added — 2026-10-15
 
 - contracts/multisig: `confirm()` now includes `confirmation_count` in its
