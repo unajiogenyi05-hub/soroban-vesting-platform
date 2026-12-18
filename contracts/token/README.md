@@ -308,3 +308,10 @@ contracts, plus how to filter them with Soroban RPC `getEvents`.
 | `("pause",)` | `()` | `pause` |
 | `("unpause",)` | `()` | `unpause` |
 | `("admXfer",)` | `(old_admin, new_admin)` | `transfer_admin` |
+
+---
+
+## Error Reference
+
+See [docs/error-reference.md](../../docs/error-reference.md) for a consolidated
+table of every panic and typed error across all three contracts.
