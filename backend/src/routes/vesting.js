@@ -39,19 +39,71 @@ function contractIdMiddleware(req, res, next) {
 /**
  * GET /api/vesting/schedule/:id
  * Returns on-chain schedule data (simulated read).
+ *
+ * Live branch: maps snake_case contract fields to documented camelCase names.
+ *   total_amount    → totalAmount    (string)
+ *   claimed_amount  → claimedAmount  (string)
+ *   start_time      → startTime
+ *   cliff_duration  → cliffDuration
+ *   total_duration  → totalDuration
+ *   beneficiary, token, status passed through unchanged.
+ *
+ * Stub branch: returns the same key set with zeroed amounts and status Active
+ * so a client written against VestingSchedule parses both branches.
  */
 router.get('/schedule/:id', contractIdMiddleware, async (req, res, next) => {
   try {
     const scheduleId = BigInt(req.params.id);
     logger.info(`get_schedule id=${scheduleId}`);
 
-    // In a full implementation this would call simulateContractCall.
-    // We return a documented stub so the frontend can be built against this shape.
+    const isLive = !!(process.env.VESTING_CONTRACT_ID && process.env.SOURCE_SECRET_KEY);
+
+    if (isLive) {
+      try {
+        const { scValToNative, Keypair: SdkKeypair } = require('@stellar/stellar-sdk');
+        const sourceKeypair = SdkKeypair.fromSecret(process.env.SOURCE_SECRET_KEY);
+        const simResult = await simulateContractCall({
+          contractId: req.contractId,
+          method: 'get_schedule',
+          args: [nativeToScVal(scheduleId, { type: 'u64' })],
+          sourceKeypair,
+        });
+        const raw = scValToNative(simResult.result.retval);
+        return res.json({
+          success: true,
+          data: {
+            id: Number(scheduleId),
+            contractId: req.contractId,
+            beneficiary: raw.beneficiary,
+            token: raw.token,
+            totalAmount: raw.total_amount.toString(),
+            claimedAmount: raw.claimed_amount.toString(),
+            startTime: Number(raw.start_time),
+            cliffDuration: Number(raw.cliff_duration),
+            totalDuration: Number(raw.total_duration),
+            status: raw.status,
+          },
+        });
+      } catch (simErr) {
+        logger.error(`get_schedule simulation failed: ${simErr.message}`);
+        return next(simErr);
+      }
+    }
+
+    // Stub: same key set with zeroed amounts and status Active.
     res.json({
       success: true,
       data: {
         id: Number(scheduleId),
         contractId: req.contractId,
+        beneficiary: null,
+        token: null,
+        totalAmount: '0',
+        claimedAmount: '0',
+        startTime: 0,
+        cliffDuration: 0,
+        totalDuration: 0,
+        status: 'Active',
         note: 'Connect VESTING_CONTRACT_ID and SOURCE_SECRET_KEY to read live data.',
       },
     });
