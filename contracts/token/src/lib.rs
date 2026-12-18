@@ -24,6 +24,11 @@
 //! Persistent Balance and Allowance entries are bumped on every write.
 
 #![no_std]
+#![allow(deprecated)]
+// soroban-sdk 29 deprecates `Env::events().publish` in favour of the
+// `#[contractevent]` macro.  The existing event payloads are asserted
+// verbatim by the unit tests, so keep `publish` until that migration
+// happens and silence the deprecation lint (CI runs clippy -D warnings).
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short, Address,
@@ -513,8 +518,11 @@ impl TokenContract {
         env.storage()
             .instance()
             .get(&ADMIN)
-            .unwrap_or_else(|| panic_with_error!(env, TokenError::NotInitialized));
-        admin.require_auth();
+            .unwrap_or_else(|| panic_with_error!(env, TokenError::NotInitialized))
+    }
+
+    fn require_admin(env: &Env) {
+        Self::get_admin_address(env).require_auth();
     }
 
     fn require_not_paused(env: &Env) {
@@ -969,6 +977,7 @@ mod tests {
         assert_eq!(token.balance(&recipient), 100);
     }
 
+
     // ── Allowance edge cases ──────────────────────────────────────────────────
 
     #[test]
@@ -1170,6 +1179,30 @@ mod tests {
                 admin.clone(),
                 String::from_str(&env, "Bad Token"),
                 String::from_str(&env, "BAD"),
+                19u32,
+                0i128,
+            ),
+        );
+    }
+
+    /// Issue #343: the constructor must reject `decimals = 19` (> 18).
+    ///
+    /// The guard panics with `TokenError::DecimalsTooLarge`, which surfaces to
+    /// clients as contract error code 1 — the same stable code asserted by the
+    /// sibling test above, so the panic expectation matches that code rather
+    /// than a literal message string.
+    #[test]
+    #[should_panic(expected = "Error(Contract, #1)")]
+    fn test_constructor_rejects_decimals_over_18() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let admin = Address::generate(&env);
+        env.register(
+            TokenContract,
+            (
+                admin,
+                String::from_str(&env, "Too Precise Token"),
+                String::from_str(&env, "TPR"),
                 19u32,
                 0i128,
             ),
