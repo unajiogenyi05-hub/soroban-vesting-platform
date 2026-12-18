@@ -258,11 +258,38 @@ describe('Token routes', () => {
         .post('/api/token/approve')
         .send({ owner: 'GABC', spender: 'GDEF', amount: 1000 });
       expect(res.status).toBe(202);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data).toMatchObject({ owner: 'GABC', spender: 'GDEF', amount: 1000 });
     });
 
     it('returns 400 when fields missing', async () => {
       const res = await request(app).post('/api/token/approve').send({});
       expect(res.status).toBe(400);
+      expect(res.body).toHaveProperty('error');
+    });
+
+    it('returns 400 when owner is missing', async () => {
+      const res = await request(app)
+        .post('/api/token/approve')
+        .send({ spender: 'GDEF', amount: 500 });
+      expect(res.status).toBe(400);
+      expect(res.body).toHaveProperty('error');
+    });
+
+    it('returns 400 when spender is missing', async () => {
+      const res = await request(app)
+        .post('/api/token/approve')
+        .send({ owner: 'GABC', amount: 500 });
+      expect(res.status).toBe(400);
+      expect(res.body).toHaveProperty('error');
+    });
+
+    it('returns 400 when amount is missing', async () => {
+      const res = await request(app)
+        .post('/api/token/approve')
+        .send({ owner: 'GABC', spender: 'GDEF' });
+      expect(res.status).toBe(400);
+      expect(res.body).toHaveProperty('error');
     });
   });
 
