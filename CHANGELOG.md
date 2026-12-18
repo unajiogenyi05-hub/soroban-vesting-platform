@@ -951,18 +951,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed — 2026-12-18
 
-- backend/src/utils/validate.js (new), backend/src/routes/token.js,
-  backend/src/routes/vesting.js: amount and scheduleId validation on mutating
-  routes (#503). Added a `validate.js` helper exposing `positiveInteger`,
-  `positiveAmount` and `nonNegativeInteger`. Applied `positiveAmount` to `mint`
-  (strictly positive), `burn` (strictly positive), and `transfer` (strictly
-  positive) in the token router. Applied `positiveAmount({ allowZero: true })`
-  to `approve`, matching the contract's zero-means-reset semantics. Applied
-  `positiveInteger` to `scheduleId` on `claim` and `revoke` in the vesting
-  router. Applied `positiveAmount` to `totalAmount` and optional numeric fields
-  on `POST /api/vesting/schedule`. All routes return 400 with the documented
-  message for non-numeric strings, booleans, objects, zero (where disallowed),
-  and negative values. Closes #503.
+- backend/src/routes/vesting.js: map live schedule response to documented
+  camelCase shape (#505). The live branch of `GET /api/vesting/schedule/:id`
+  now translates snake_case contract fields (`total_amount`, `claimed_amount`,
+  `start_time`, `cliff_duration`, `total_duration`) to their documented
+  camelCase equivalents and serialises both amount fields with `.toString()`
+  so large i128 values survive JSON. The stub branch now returns the same full
+  key set (`beneficiary`, `token`, `totalAmount`, `claimedAmount`, `startTime`,
+  `cliffDuration`, `totalDuration`, `status`, `note`) with zeroed amounts and
+  status Active, so a client written against VestingSchedule parses both
+  branches without branching on the response shape. Tests added in
+  vesting.test.js assert the stub key set, that amounts are strings, that no
+  raw snake_case keys appear, and that the live branch maps correctly.
+  Closes #505.
 
 ### Added — 2026-10-16
 
