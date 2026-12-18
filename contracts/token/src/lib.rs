@@ -111,6 +111,17 @@ impl TokenContract {
         env.events().publish((EVT_MINT,), (to, amount));
     }
 
+    /// Burn `amount` tokens from `from`, destroying them and reducing both
+    /// `from`'s balance and the total supply.
+    ///
+    /// Authorization: `from` must sign. Unlike `transfer_from`, this function
+    /// does NOT check (or consume) an allowance — the holder burns their own
+    /// tokens directly, so no prior `approve()` call is needed and none has any
+    /// effect on `burn`. This intentionally differs from ERC-20 `burnFrom`,
+    /// which spends an allowance.
+    ///
+    /// Panics if `amount <= 0`, `from` has an insufficient balance, or the
+    /// token is paused.
     pub fn burn(env: Env, from: Address, amount: i128) {
         Self::bump_instance(&env);
         from.require_auth();

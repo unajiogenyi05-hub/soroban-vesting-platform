@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Docs — 2026-10-17
+
+- contracts/token: clarified that `burn()` does not check an allowance (#319).
+  `burn(from, amount)` only requires `from.require_auth()` — the holder burns
+  their own tokens directly, so no prior `approve()` is needed and no allowance
+  is read or decremented. This intentionally differs from ERC-20 `burnFrom`,
+  which spends an allowance. Added a `///` doc comment on `burn()` in
+  `contracts/token/src/lib.rs`, an explicit "no allowance required" note in the
+  `burn` section of `contracts/token/README.md`, matching notes in the token
+  roles table, the root README function table, and
+  `docs/security-model.md`. Behaviour is unchanged; documentation only.
+
 ### Added — 2026-10-16
 
 - contracts/vesting/README.md: "Rounding behavior" section (#96). Documents

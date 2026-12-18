@@ -8,8 +8,8 @@ pause/unpause, and metadata.
 | Role | Description |
 |------|-------------|
 | **admin** | Mints, burns, pauses/unpauses, transfers admin role. Set at deploy time via constructor. |
-| **holder** | Transfers their own tokens, approves spenders, burns their own tokens. |
-| **spender** | Transfers tokens on behalf of a holder up to the approved allowance. |
+| **holder** | Transfers their own tokens, approves spenders, burns their own tokens (burn requires no allowance). |
+| **spender** | Transfers tokens on behalf of a holder up to the approved allowance. Allowances are checked by `transfer_from` only — never by `burn`. |
 
 ## Functions
 
@@ -46,6 +46,12 @@ Authorization: admin.
 Burns `amount` tokens from `from`. Decreases `from`'s balance and total supply.
 
 Authorization: `from`.
+
+**No allowance is required or consumed.** `burn` is authorized by `from`
+directly signing the transaction. Unlike `transfer_from`, it never reads or
+decrements an allowance, so no prior `approve()` call is needed and an existing
+allowance has no effect on `burn`. This differs from ERC-20 `burnFrom`, which
+spends an allowance.
 
 **Panics:**
 - `"amount must be positive"` — `amount ≤ 0`
