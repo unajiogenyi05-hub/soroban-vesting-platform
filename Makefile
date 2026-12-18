@@ -5,9 +5,9 @@ CONTRACTS := vesting multisig token
 NETWORK   ?= testnet
 SOURCE    ?= $(shell grep SOURCE_ACCOUNT .env 2>/dev/null | cut -d= -f2)
 
-.PHONY: help setup build build-optimized test fmt lint clean \
+.PHONY: help setup build build-optimized test fmt fmt-check lint ci-check clean \
         deploy-testnet deploy-mainnet fund \
-        backend-install backend-dev backend-start backend-test
+        backend-install backend-dev backend-start backend-test backend-ci-check
 
 # Default target
 help:
@@ -20,7 +20,10 @@ help:
 	@echo "    make build-optimized  Build + optimize WASM sizes"
 	@echo "    make test             Run all contract unit tests"
 	@echo "    make fmt              Format Rust code"
+	@echo "    make fmt-check        Check Rust formatting (CI parity)"
 	@echo "    make lint             fmt-check + clippy"
+	@echo "    make ci-check         Run every CI check locally (fmt, clippy,"
+	@echo "                         tests, WASM build, backend lint + tests)"
 	@echo "    make clean            Remove build artifacts"
 	@echo ""
 	@echo "  Deploy"
@@ -37,6 +40,7 @@ help:
 
 # ── Setup ─────────────────────────────────────────────────────────────────────
 setup:
+	rustup target add wasm32v1-none
 	rustup target add wasm32-unknown-unknown
 	cargo install --locked stellar-cli --features opt
 
@@ -64,6 +68,23 @@ fmt:
 lint:
 	cargo fmt --all -- --check
 	cargo clippy --all --all-targets -- -D warnings
+
+fmt-check:
+	cargo fmt --all -- --check
+
+# ── CI parity ───────────────────────────────────────────────────────────────────────────
+# Runs every check the CI pipeline runs, in pipeline order, and aborts at the
+# first failing step (each recipe line stops the target):
+#   contracts — fmt check, clippy, unit tests, WASM build
+#   backend   — npm ci, lint, tests
+# Requires the wasm32v1-none Rust target and stellar-cli (see `make setup`).
+ci-check:
+	cargo fmt --all -- --check
+	cargo clippy --all --target wasm32v1-none -- -D warnings
+	cargo test --all --locked
+	stellar contract build
+	$(MAKE) backend-ci-check
+	@echo "All CI checks passed locally."
 
 # ── Clean ─────────────────────────────────────────────────────────────────────
 clean:
@@ -97,3 +118,6 @@ backend-start:
 
 backend-test:
 	cd backend && npm test
+
+backend-ci-check:
+	cd backend && npm ci --ignore-scripts && npm run lint && npm test

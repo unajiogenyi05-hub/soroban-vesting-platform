@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — 2026-10-17
+
+- Makefile: `make ci-check` target (#321). Runs every check the CI pipeline
+  runs, in pipeline order, and fails fast on the first error:
+  `cargo fmt --all -- --check`, `cargo clippy --all --target wasm32v1-none
+  -- -D warnings`, `cargo test --all --locked`, `stellar contract build`, then
+  backend `npm ci`, `npm run lint`, `npm test` via the new
+  `backend-ci-check` target. Also adds a standalone `fmt-check` target, lists
+  the new targets in `make help`, and installs the `wasm32v1-none` target in
+  `make setup` to match CI. CONTRIBUTING.md gains a "Running All CI Checks
+  Locally" section documenting the command and its prerequisites.
+
 ### Added — 2026-10-16
 
 - contracts/vesting/README.md: "Rounding behavior" section (#96). Documents

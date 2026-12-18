@@ -95,6 +95,30 @@ cargo test --all & (cd backend && npm test) && wait
 
 ---
 
+## Running All CI Checks Locally
+
+`make ci-check` runs every check the CI pipeline runs, in the same order, and
+stops at the first failure:
+
+```bash
+make ci-check
+```
+
+It runs, sequentially:
+
+1. `cargo fmt --all -- --check` (contracts formatting)
+2. `cargo clippy --all --target wasm32v1-none -- -D warnings`
+3. `cargo test --all --locked` (contract unit tests)
+4. `stellar contract build` (WASM build)
+5. `cd backend && npm ci && npm run lint && npm test`
+
+Prerequisites are the same as CI: the `wasm32v1-none` Rust target and
+`stellar-cli` (see `make setup`). Run `make ci-check` before pushing instead of
+remembering the individual commands; if CI is green locally it should be green
+on the PR.
+
+---
+
 ## PR Process
 
 ### Branch naming
