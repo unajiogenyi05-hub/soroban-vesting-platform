@@ -1223,6 +1223,29 @@ mod tests {
         );
     }
 
+    /// Issue #343: the constructor must reject `decimals = 19` (> 18).
+    ///
+    /// The guard panics with `TokenError::DecimalsTooLarge`, which surfaces to
+    /// clients as contract error code 1 — the same stable code asserted by the
+    /// sibling test above, so the panic expectation matches that code rather
+    /// than a literal message string.
+    #[test]
+    #[should_panic(expected = "Error(Contract, #1)")]
+    fn test_constructor_rejects_decimals_over_18() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let admin = Address::generate(&env);
+        env.register(
+            TokenContract,
+            (
+                admin,
+                String::from_str(&env, "Too Precise Token"),
+                String::from_str(&env, "TPR"),
+                19u32,
+                0i128,
+            ),
+        );
+    }
 
     /// The constructor must accept `decimals = 18` (the boundary, not too large).
     #[test]
