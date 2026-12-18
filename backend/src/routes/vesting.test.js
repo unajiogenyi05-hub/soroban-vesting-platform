@@ -64,6 +64,34 @@ describe('Vesting routes', () => {
       expect(res.status).toBe(400);
     });
 
+    it('returns 400 when totalAmount is a non-numeric string', async () => {
+      const res = await request(app)
+        .post('/api/vesting/schedule')
+        .send({ ...valid, totalAmount: 'abc' });
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when totalAmount is a boolean', async () => {
+      const res = await request(app)
+        .post('/api/vesting/schedule')
+        .send({ ...valid, totalAmount: true });
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when totalAmount is an object', async () => {
+      const res = await request(app)
+        .post('/api/vesting/schedule')
+        .send({ ...valid, totalAmount: {} });
+      expect(res.status).toBe(400);
+    });
+
+    it('accepts totalAmount as a numeric string', async () => {
+      const res = await request(app)
+        .post('/api/vesting/schedule')
+        .send({ ...valid, totalAmount: '100000' });
+      expect(res.status).toBe(202);
+    });
+
     it('returns 400 when cliffDuration exceeds totalDuration', async () => {
       const res = await request(app)
         .post('/api/vesting/schedule')
@@ -95,6 +123,34 @@ describe('Vesting routes', () => {
         .send({ scheduleId: 1 });
       expect(res.status).toBe(400);
     });
+
+    it('returns 400 when scheduleId is a non-numeric string', async () => {
+      const res = await request(app)
+        .post('/api/vesting/claim')
+        .send({ scheduleId: 'abc', beneficiary: 'GABC123' });
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when scheduleId is zero', async () => {
+      const res = await request(app)
+        .post('/api/vesting/claim')
+        .send({ scheduleId: 0, beneficiary: 'GABC123' });
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when scheduleId is negative', async () => {
+      const res = await request(app)
+        .post('/api/vesting/claim')
+        .send({ scheduleId: -1, beneficiary: 'GABC123' });
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when scheduleId is a boolean', async () => {
+      const res = await request(app)
+        .post('/api/vesting/claim')
+        .send({ scheduleId: true, beneficiary: 'GABC123' });
+      expect(res.status).toBe(400);
+    });
   });
 
   // ── POST /revoke ───────────────────────────────────────────────────────────
@@ -109,6 +165,27 @@ describe('Vesting routes', () => {
 
     it('returns 400 when fields are missing', async () => {
       const res = await request(app).post('/api/vesting/revoke').send({});
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when scheduleId is a non-numeric string', async () => {
+      const res = await request(app)
+        .post('/api/vesting/revoke')
+        .send({ scheduleId: 'abc', recipient: 'GABC123' });
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when scheduleId is zero', async () => {
+      const res = await request(app)
+        .post('/api/vesting/revoke')
+        .send({ scheduleId: 0, recipient: 'GABC123' });
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 400 when scheduleId is negative', async () => {
+      const res = await request(app)
+        .post('/api/vesting/revoke')
+        .send({ scheduleId: -5, recipient: 'GABC123' });
       expect(res.status).toBe(400);
     });
   });

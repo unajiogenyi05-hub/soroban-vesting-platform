@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — 2026-12-18
+
+- backend/src/utils/validate.js (new), backend/src/routes/token.js,
+  backend/src/routes/vesting.js: amount and scheduleId validation on mutating
+  routes (#503). Added a `validate.js` helper exposing `positiveInteger`,
+  `positiveAmount` and `nonNegativeInteger`. Applied `positiveAmount` to `mint`
+  (strictly positive), `burn` (strictly positive), and `transfer` (strictly
+  positive) in the token router. Applied `positiveAmount({ allowZero: true })`
+  to `approve`, matching the contract's zero-means-reset semantics. Applied
+  `positiveInteger` to `scheduleId` on `claim` and `revoke` in the vesting
+  router. Applied `positiveAmount` to `totalAmount` and optional numeric fields
+  on `POST /api/vesting/schedule`. All routes return 400 with the documented
+  message for non-numeric strings, booleans, objects, zero (where disallowed),
+  and negative values. Closes #503.
+
 ### Added — 2026-10-16
 
 - contracts/vesting/README.md: "Rounding behavior" section (#96). Documents

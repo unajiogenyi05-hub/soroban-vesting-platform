@@ -16,6 +16,7 @@
 
 const { Router } = require('express');
 const logger = require('../logger');
+const { positiveAmount } = require('../utils/validate');
 
 const router = Router();
 const CONTRACT_ID = process.env.TOKEN_CONTRACT_ID || '';
@@ -74,8 +75,11 @@ router.get('/allowance', contractIdMiddleware, async (req, res, next) => {
 router.post('/mint', contractIdMiddleware, async (req, res, next) => {
   try {
     const { to, amount } = req.body;
-    if (!to || !amount) return res.status(400).json({ error: 'to and amount required' });
-    if (Number(amount) <= 0) return res.status(400).json({ error: 'amount must be positive' });
+    if (!to || amount === undefined || amount === null || amount === '') {
+      return res.status(400).json({ error: 'to and amount required' });
+    }
+    const amtCheck = positiveAmount(amount);
+    if (!amtCheck.valid) return res.status(400).json({ error: amtCheck.message });
     logger.info(`mint to=${to} amount=${amount}`);
     res.status(202).json({
       success: true,
@@ -90,7 +94,11 @@ router.post('/mint', contractIdMiddleware, async (req, res, next) => {
 router.post('/burn', contractIdMiddleware, async (req, res, next) => {
   try {
     const { from, amount } = req.body;
-    if (!from || !amount) return res.status(400).json({ error: 'from and amount required' });
+    if (!from || amount === undefined || amount === null || amount === '') {
+      return res.status(400).json({ error: 'from and amount required' });
+    }
+    const amtCheck = positiveAmount(amount);
+    if (!amtCheck.valid) return res.status(400).json({ error: amtCheck.message });
     res.status(202).json({
       success: true,
       message: 'Burn transaction ready.',
@@ -104,9 +112,11 @@ router.post('/burn', contractIdMiddleware, async (req, res, next) => {
 router.post('/transfer', contractIdMiddleware, async (req, res, next) => {
   try {
     const { from, to, amount } = req.body;
-    if (!from || !to || !amount) {
+    if (!from || !to || amount === undefined || amount === null || amount === '') {
       return res.status(400).json({ error: 'from, to and amount required' });
     }
+    const amtCheck = positiveAmount(amount);
+    if (!amtCheck.valid) return res.status(400).json({ error: amtCheck.message });
     res.status(202).json({
       success: true,
       message: 'Transfer transaction ready.',
@@ -120,9 +130,12 @@ router.post('/transfer', contractIdMiddleware, async (req, res, next) => {
 router.post('/approve', contractIdMiddleware, async (req, res, next) => {
   try {
     const { owner, spender, amount } = req.body;
-    if (!owner || !spender || amount === undefined) {
+    if (!owner || !spender || amount === undefined || amount === null || amount === '') {
       return res.status(400).json({ error: 'owner, spender and amount required' });
     }
+    // approve allows zero (treats it as an allowance reset, matching contract behaviour)
+    const amtCheck = positiveAmount(amount, { allowZero: true });
+    if (!amtCheck.valid) return res.status(400).json({ error: amtCheck.message });
     res.status(202).json({
       success: true,
       message: 'Approve transaction ready.',

@@ -12,12 +12,16 @@
  * POST /api/vesting/unpause           — unpause contract (admin)
  * GET  /api/vesting/beneficiary/:addr — list schedules for a beneficiary
  * GET  /api/vesting/count             — total schedule count
+ * GET  /api/vesting/progress/:id      — full progress snapshot for a schedule
+ * GET  /api/vesting/unvested/:id      — still-unvested amount for a schedule
+ * GET  /api/vesting/schedules         — paginated list of schedules
  */
 
 const { Router } = require('express');
 const { nativeToScVal, Address, xdr } = require('@stellar/stellar-sdk');
 const { simulateContractCall } = require('../services/stellar');
 const logger = require('../logger');
+const { positiveInteger, positiveAmount, nonNegativeInteger } = require('../utils/validate');
 
 const router = Router();
 
@@ -90,12 +94,28 @@ router.post('/schedule', contractIdMiddleware, async (req, res, next) => {
       startTime, cliffDuration, totalDuration,
     } = req.body;
 
-    if (!from || !beneficiary || !tokenAddress || !totalAmount) {
+    if (!from || !beneficiary || !tokenAddress || totalAmount === undefined || totalAmount === null || totalAmount === '') {
       return res.status(400).json({ error: 'Missing required fields' });
     }
-    if (Number(totalAmount) <= 0) {
-      return res.status(400).json({ error: 'totalAmount must be positive' });
+
+    const amtCheck = positiveAmount(totalAmount);
+    if (!amtCheck.valid) return res.status(400).json({ error: 'totalAmount must be positive' });
+
+    if (totalDuration !== undefined && totalDuration !== null && totalDuration !== '') {
+      const durCheck = positiveAmount(totalDuration);
+      if (!durCheck.valid) return res.status(400).json({ error: 'totalDuration must be a positive number' });
     }
+
+    if (startTime !== undefined && startTime !== null && startTime !== '') {
+      const stCheck = positiveAmount(startTime, { allowZero: true });
+      if (!stCheck.valid) return res.status(400).json({ error: 'startTime must be a non-negative number' });
+    }
+
+    if (cliffDuration !== undefined && cliffDuration !== null && cliffDuration !== '') {
+      const cdCheck = positiveAmount(cliffDuration, { allowZero: true });
+      if (!cdCheck.valid) return res.status(400).json({ error: 'cliffDuration must be a non-negative number' });
+    }
+
     if (Number(cliffDuration) > Number(totalDuration)) {
       return res.status(400).json({ error: 'cliffDuration cannot exceed totalDuration' });
     }
@@ -128,9 +148,14 @@ router.post('/schedule', contractIdMiddleware, async (req, res, next) => {
 router.post('/claim', contractIdMiddleware, async (req, res, next) => {
   try {
     const { scheduleId, beneficiary } = req.body;
-    if (!scheduleId || !beneficiary) {
+    if (scheduleId === undefined || scheduleId === null || scheduleId === '') {
       return res.status(400).json({ error: 'scheduleId and beneficiary are required' });
     }
+    if (!beneficiary) {
+      return res.status(400).json({ error: 'scheduleId and beneficiary are required' });
+    }
+    const idCheck = positiveInteger(scheduleId);
+    if (!idCheck.valid) return res.status(400).json({ error: 'scheduleId must be a positive integer' });
     logger.info(`claim scheduleId=${scheduleId} by=${beneficiary}`);
     res.status(202).json({
       success: true,
@@ -149,9 +174,11 @@ router.post('/claim', contractIdMiddleware, async (req, res, next) => {
 router.post('/revoke', contractIdMiddleware, async (req, res, next) => {
   try {
     const { scheduleId, recipient } = req.body;
-    if (!scheduleId || !recipient) {
+    if (scheduleId === undefined || scheduleId === null || scheduleId === '' || !recipient) {
       return res.status(400).json({ error: 'scheduleId and recipient are required' });
     }
+    const idCheck = positiveInteger(scheduleId);
+    if (!idCheck.valid) return res.status(400).json({ error: 'scheduleId must be a positive integer' });
     logger.info(`revoke scheduleId=${scheduleId} recipient=${recipient}`);
     res.status(202).json({
       success: true,
