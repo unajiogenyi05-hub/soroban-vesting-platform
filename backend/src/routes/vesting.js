@@ -77,6 +77,14 @@ router.get('/schedule/:id', contractIdMiddleware, async (req, res, next) => {
       data: {
         id: Number(scheduleId),
         contractId: req.contractId,
+        beneficiary: null,
+        token: null,
+        totalAmount: '0',
+        claimedAmount: '0',
+        startTime: 0,
+        cliffDuration: 0,
+        totalDuration: 0,
+        status: 'Active',
         note: 'Connect VESTING_CONTRACT_ID and SOURCE_SECRET_KEY to read live data.',
       },
     });
