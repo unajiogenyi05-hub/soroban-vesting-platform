@@ -40,6 +40,7 @@ describe('Multisig routes', () => {
         .post('/api/multisig/proposal')
         .send({ proposer: VALID_ADDRESS });
       expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/proposer/i);
     });
   });
 
@@ -100,6 +101,14 @@ describe('Multisig routes', () => {
     it('returns 400 when fields missing', async () => {
       const res = await request(app).post('/api/multisig/cancel').send({});
       expect(res.status).toBe(400);
+    });
+
+    it('returns 400 with descriptive error when caller is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/multisig/cancel')
+        .send({ caller: INVALID, proposalId: 1 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/caller/i);
     });
   });
 
