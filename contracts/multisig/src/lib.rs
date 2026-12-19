@@ -189,6 +189,16 @@ impl MultisigContract {
         if threshold == 0 || threshold > owners.len() {
             panic!("invalid threshold");
         }
+        // Reject duplicate addresses: each distinct address can confirm at
+        // most once per proposal, so duplicates make the threshold
+        // unreachable and permanently lock governance.
+        for i in 0..owners.len() {
+            for j in (i + 1)..owners.len() {
+                if owners.get(i).unwrap() == owners.get(j).unwrap() {
+                    panic!("duplicate owner");
+                }
+            }
+        }
         env.storage().instance().set(&OWNERS, &owners);
         env.storage().instance().set(&THRESHOLD, &threshold);
         env.storage().instance().set(&PROP_COUNT, &0u64);
@@ -1150,6 +1160,24 @@ mod tests {
         owners.push_back(Address::generate(&env));
         // threshold = 3 but only 2 owners
         env.register(MultisigContract, (owners, 3u32));
+    }
+
+    /// Constructor with duplicate addresses in the owners list panics with "duplicate owner".
+    /// Duplicates make the threshold unreachable: Confirm keys are keyed per address,
+    /// so two identical addresses can only contribute one confirmation together.
+    #[test]
+    #[should_panic(expected = "duplicate owner")]
+    fn test_constructor_duplicate_owners_panics() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let dup = Address::generate(&env);
+        let other = Address::generate(&env);
+        let mut owners = Vec::new(&env);
+        owners.push_back(dup.clone());
+        owners.push_back(other.clone());
+        owners.push_back(dup.clone()); // duplicate
+        // threshold = 2 — appears valid but is actually unreachable
+        env.register(MultisigContract, (owners, 2u32));
     }
 
     /// An owner added via AddOwner proposal and then removed via RemoveOwner
