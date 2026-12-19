@@ -7,13 +7,22 @@
  * All functions return { success, data } or throw with a descriptive message.
  */
 
-const { SorobanRpc, Keypair, Networks, TransactionBuilder, BASE_FEE } = require('@stellar/stellar-sdk');
+const { SorobanRpc, Networks, TransactionBuilder, BASE_FEE, StrKey } = require('@stellar/stellar-sdk');
 
 const NETWORK_PASSPHRASE = process.env.STELLAR_NETWORK === 'mainnet'
   ? Networks.PUBLIC
   : Networks.TESTNET;
 
 const RPC_URL = process.env.STELLAR_RPC_URL || 'https://soroban-testnet.stellar.org';
+
+/**
+ * Validate a Stellar Ed25519 public key (56-character G… string).
+ * @param {string} addr
+ * @returns {boolean}
+ */
+function validateStellarAddress(addr) {
+  return typeof addr === 'string' && StrKey.isValidEd25519PublicKey(addr);
+}
 
 /**
  * Build a Soroban RPC server instance.
@@ -64,7 +73,7 @@ async function submitTransaction(tx) {
 async function simulateContractCall({ contractId, method, args, sourceKeypair }) {
   const server = getServer();
   const account = await server.getAccount(sourceKeypair.publicKey());
-  const contract = new (require('@stellar/stellar-sdk').Contract)(contractId);
+  const contract = new Contract(contractId);
 
   const tx = new TransactionBuilder(account, {
     fee: BASE_FEE,
@@ -81,11 +90,51 @@ async function simulateContractCall({ contractId, method, args, sourceKeypair })
   return simResult;
 }
 
+/**
+ * Build an unsigned Soroban transaction envelope and return it as a base64 XDR
+ * string.  The server never signs or holds a secret key; signing belongs to
+ * the caller.
+ *
+ * Steps:
+ *   1. Load the account sequence number for sourcePublicKey from the network.
+ *   2. Build the contract call operation.
+ *   3. Simulate the transaction (preflight) to obtain the Soroban data
+ *      required for fee estimation.
+ *   4. Attach the simulation's Soroban data to the transaction.
+ *   5. Return the base64 XDR of the built-but-unsigned transaction.
+ *
+ * @param {{ contractId: string, method: string, args: any[], sourcePublicKey: string }} params
+ * @returns {Promise<string>} base64 XDR of the unsigned transaction envelope
+ */
+async function buildUnsignedTransaction({ contractId, method, args, sourcePublicKey }) {
+  const server = getServer();
+  const account = await server.getAccount(sourcePublicKey);
+  const contract = new Contract(contractId);
+
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(contract.call(method, ...args))
+    .setTimeout(30)
+    .build();
+
+  const simResult = await server.simulateTransaction(tx);
+  if (SorobanRpc.Api.isSimulationError(simResult)) {
+    throw new Error(`Simulation error: ${simResult.error}`);
+  }
+
+  // Attach Soroban data from the simulation so the fee is estimated correctly.
+  const assembled = SorobanRpc.assembleTransaction(tx, simResult).build();
+  return assembled.toEnvelope().toXDR('base64');
+}
+
 module.exports = {
   getServer,
   loadAccount,
   submitTransaction,
   simulateContractCall,
+  validateStellarAddress,
   NETWORK_PASSPHRASE,
   RPC_URL,
 };
