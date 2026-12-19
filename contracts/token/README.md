@@ -179,7 +179,7 @@ Returns `true` if the contract is paused. Read-only; does not extend TTL.
 
 Returns the current admin address. Read-only; does not extend TTL.
 
-**Panics:** `"not initialized"`
+**Errors:** `TokenError::NotInitialized (9)` — ADMIN key not set (contract not deployed via constructor).
 
 ---
 
@@ -238,3 +238,19 @@ See [docs/ttl.md](../../docs/ttl.md).
 | `("approve",)` | `(owner, spender, amount)` | `approve` |
 | `("pause",)` | `()` | `pause` |
 | `("unpause",)` | `()` | `unpause` |
+
+---
+
+## Error Codes (`TokenError`)
+
+The contract uses a `#[contracterror]` enum so clients can match stable
+`u32` codes instead of parsing panic strings.
+
+| Variant | Code | Condition |
+|---------|------|-----------|
+| `NotInitialized` | 9 | The ADMIN storage key is absent — contract was never deployed via `__constructor`. Applies to `admin()`, `name()`, `symbol()`, and all admin-gated functions. |
+
+> **Note:** Most guards in this contract currently panic with string
+> messages (e.g. `"amount must be positive"`, `"token is paused"`).
+> These are listed inline in each function's **Panics** section above.
+> They will be migrated to typed `TokenError` variants in a future change.
