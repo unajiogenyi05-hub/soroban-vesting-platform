@@ -339,7 +339,7 @@ for a fuller worked example with a 99-token / 100-second schedule.
 |----------|------|-------------|
 | `__constructor(admin, name, symbol, decimals, initial_supply)` | — | Called once at deploy time; sets metadata and mints initial supply |
 | `mint(to, amount)` | admin | Mint new tokens |
-| `burn(from, amount)` | from | Burn own tokens |
+| `burn(from, amount)` | from | Burn own tokens — no allowance is required or consumed (unlike `transfer_from`) |
 | `transfer(from, to, amount)` | from | Transfer |
 | `transfer_from(spender, from, to, amount)` | spender | Transfer via allowance |
 | `approve(owner, spender, amount)` | owner | Set allowance |
