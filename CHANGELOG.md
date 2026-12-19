@@ -989,6 +989,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - backend/src/routes/vesting.js: `POST /api/vesting/claim` now accepts an optional `sourceAccount` public key in the request body (#506). When `sourceAccount` is present and `VESTING_CONTRACT_ID` is set, the route calls `buildUnsignedTransaction` with `method: 'claim'` and the encoded `schedule_id` argument and returns `unsignedTransactionXdr` inside `data`. Without `sourceAccount` the response shape is unchanged so existing clients are unaffected. A simulation failure surfaces as a 500 through the central error handler. Closes #506.
 
+### Added — 2026-10-17
+
+- docs/api.md: complete REST API reference (#324). Documents all 28 backend
+  endpoints across the health, vesting, token, and multisig routers, including
+  request parameters and bodies, success and error response shapes, HTTP status
+  codes, contract ID resolution rules, rate limiting, and one runnable curl
+  example per endpoint. README links to the reference from its backend API
+  section and repository layout.
+
 ### Added — 2026-10-16
 
 - contracts/vesting/README.md: "Rounding behavior" section (#96). Documents

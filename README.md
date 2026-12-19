@@ -98,6 +98,7 @@ soroban-vesting-platform/
 │   ├── invoke.sh       # Invoke a contract function
 │   └── demo-testnet.sh # End-to-end testnet lifecycle demo
 ├── docs/
+│   ├── api.md            # REST endpoint reference
 │   ├── architecture.md
 │   ├── events.md         # Every contract event: topics, data, emitter
 │   ├── faq.md            # Common integration questions answered
@@ -554,6 +555,9 @@ Each request includes an example request body and an example response so
 you can explore the API shape before the backend is running.
 
 ### Live data note
+
+The complete endpoint request/response shapes, status codes, and curl examples
+are documented in [docs/api.md](docs/api.md).
 
 The backend routes are pre-wired. For live on-chain data, set these in `.env`
 after deploying the contracts (Testnet IDs are listed in
