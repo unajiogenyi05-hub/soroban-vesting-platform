@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- scripts/fund.sh: multi-account funding (#354). The script now loops over
+  every address passed as an argument (`./scripts/fund.sh addr1 addr2 …`)
+  and funds each via Friendbot, falling back to `SOURCE_ACCOUNT` from `.env`
+  when called with no arguments. `scripts/demo-testnet.sh` funds the admin
+  and beneficiary keypairs with one `fund.sh` call instead of two separate
+  `stellar keys fund` invocations.
 - README.md: added a `## Glossary` section defining cliff period, linear
   vesting, vesting schedule statuses (`Active`, `Completed`, `Revoked`,
   `Cancelled`), multisig threshold (N-of-M), unvested / vested / claimable
