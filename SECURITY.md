@@ -6,7 +6,7 @@
 |---------|-----------|
 | 0.1.x   | ✅ Yes    |
 
-This platform targets **`soroban-sdk = "27.0.6"`** and **Node.js ≥ 18**. Security fixes will be applied to the latest minor version only.
+This platform targets **`soroban-sdk = "30.0.0"`** and **Node.js ≥ 18**. Security fixes will be applied to the latest minor version only.
 
 > **Important:** This codebase has not been formally audited. The smart contracts handle real token transfers. Conduct a thorough security review and professional audit before deploying to mainnet with real value.
 

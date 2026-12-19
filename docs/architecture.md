@@ -172,7 +172,7 @@ The GitHub Actions workflow at [`.github/workflows/ci.yml`](../.github/workflows
 pins `stellar/stellar-cli` to a specific release:
 
 ```yaml
-- uses: stellar/stellar-cli@v28.0.0
+- uses: stellar/stellar-cli@v30.0.1
 ```
 
 The Stellar CLI release that is compatible with a given SDK version is listed
