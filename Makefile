@@ -5,7 +5,8 @@ CONTRACTS := vesting multisig token
 NETWORK   ?= testnet
 SOURCE    ?= $(shell grep SOURCE_ACCOUNT .env 2>/dev/null | cut -d= -f2)
 
-.PHONY: help setup build build-optimized test fmt fmt-check lint ci-check clean \
+.PHONY: help setup build build-optimized test test-coverage fmt fmt-check lint \
+        lint-all ci-check check-env clean \
         deploy-testnet deploy-mainnet fund \
         backend-install backend-dev backend-start backend-test backend-ci-check
 
@@ -16,14 +17,15 @@ help:
 	@echo ""
 	@echo "  Contracts"
 	@echo "    make setup            Install Rust target + stellar-cli"
-	@echo "    make build            Build all contracts (debug)"
+	@echo "    make build            Build all contracts (WASM via stellar contract build)"
 	@echo "    make build-optimized  Build + optimize WASM sizes"
 	@echo "    make test             Run all contract unit tests"
+	@echo "    make test-coverage    Run tarpaulin and produce HTML coverage report"
 	@echo "    make fmt              Format Rust code"
-	@echo "    make fmt-check        Check Rust formatting (CI parity)"
-	@echo "    make lint             fmt-check + clippy"
-	@echo "    make ci-check         Run every CI check locally (fmt, clippy,"
-	@echo "                         tests, WASM build, backend lint + tests)"
+	@echo "    make fmt-check        Check Rust formatting without rewriting files"
+	@echo "    make lint             fmt-check + clippy (--target wasm32v1-none)"
+	@echo "    make ci-check         Run CI checks locally (fmt, clippy, tests,"
+	@echo "                         WASM build, backend install + lint + tests)"
 	@echo "    make clean            Remove build artifacts"
 	@echo ""
 	@echo "  Deploy"
@@ -41,16 +43,15 @@ help:
 # ── Setup ─────────────────────────────────────────────────────────────────────
 setup:
 	rustup target add wasm32v1-none
-	rustup target add wasm32-unknown-unknown
 	cargo install --locked stellar-cli --features opt
 
 # ── Build ─────────────────────────────────────────────────────────────────────
 build:
-	cargo build --all --target wasm32-unknown-unknown --release
+	stellar contract build
 
 build-optimized: build
 	@for c in $(CONTRACTS); do \
-	  wasm="target/wasm32-unknown-unknown/release/$${c}.wasm"; \
+	  wasm="target/wasm32v1-none/release/$${c}.wasm"; \
 	  if [ -f "$$wasm" ]; then \
 	    stellar contract optimize --wasm "$$wasm"; \
 	    echo "Optimized: $$wasm"; \
@@ -65,19 +66,16 @@ test:
 fmt:
 	cargo fmt --all
 
-lint:
-	cargo fmt --all -- --check
-	cargo clippy --all --all-targets -- -D warnings
-
 fmt-check:
 	cargo fmt --all -- --check
 
-# ── CI parity ───────────────────────────────────────────────────────────────────────────
-# Runs every check the CI pipeline runs, in pipeline order, and aborts at the
-# first failing step (each recipe line stops the target):
-#   contracts — fmt check, clippy, unit tests, WASM build
-#   backend   — npm ci, lint, tests
-# Requires the wasm32v1-none Rust target and stellar-cli (see `make setup`).
+lint:
+	cargo fmt --all -- --check
+	cargo clippy --all --target wasm32v1-none -- -D warnings
+
+# ── CI parity ─────────────────────────────────────────────────────────────────
+# Runs the contract and backend checks in CI order. Each recipe line stops the
+# target, so the first failing command fails `make ci-check` immediately.
 ci-check:
 	cargo fmt --all -- --check
 	cargo clippy --all --target wasm32v1-none -- -D warnings
@@ -85,6 +83,25 @@ ci-check:
 	stellar contract build
 	$(MAKE) backend-ci-check
 	@echo "All CI checks passed locally."
+
+# ── Environment ──────────────────────────────────────────────────────────────
+
+# Verify required environment variables are set before deploying.
+# Source .env first (make does not read .env automatically), e.g.:
+#   set -a; . .env; set +a; make check-env
+check-env:
+	@test -n "$(VESTING_CONTRACT_ID)" || (echo "Error: VESTING_CONTRACT_ID is not set"; exit 1)
+	@test -n "$(TOKEN_CONTRACT_ID)" || (echo "Error: TOKEN_CONTRACT_ID is not set"; exit 1)
+	@test -n "$(MULTISIG_CONTRACT_ID)" || (echo "Error: MULTISIG_CONTRACT_ID is not set"; exit 1)
+	@echo "All required env vars set."
+
+# ── Test coverage ─────────────────────────────────────────────────────────────
+test-coverage:
+	cargo tarpaulin --all --engine llvm --out Html --output-dir coverage/
+	@echo "Coverage report: coverage/tarpaulin-report.html"
+
+lint-all: lint
+	cd backend && npm run lint
 
 # ── Clean ─────────────────────────────────────────────────────────────────────
 clean:
@@ -94,7 +111,7 @@ clean:
 fund:
 	./scripts/fund.sh $(SOURCE)
 
-deploy-testnet:
+deploy-testnet: check-env
 	@for c in $(CONTRACTS); do \
 	  ./scripts/deploy.sh $$c testnet; \
 	done
