@@ -12,12 +12,18 @@
  * POST /api/vesting/unpause           — unpause contract (admin)
  * GET  /api/vesting/beneficiary/:addr — list schedules for a beneficiary
  * GET  /api/vesting/count             — total schedule count
+ * GET  /api/vesting/progress/:id      — full progress snapshot for a schedule
+ * GET  /api/vesting/unvested/:id      — still-unvested amount for a schedule
+ * GET  /api/vesting/schedules         — paginated list of schedules
  */
 
 const { Router } = require('express');
 const { Keypair, nativeToScVal, scValToNative } = require('@stellar/stellar-sdk');
 const logger = require('../logger');
 const { simulateContractCall, validateStellarAddress } = require('../services/stellar');
+const contractIdMiddleware = require('../middleware/contractId')(
+  process.env.VESTING_CONTRACT_ID || '',
+);
 
 const router = Router();
 
@@ -25,10 +31,18 @@ const router = Router();
 
 /**
  * GET /api/vesting/schedule/:id
+ * Returns on-chain schedule data (simulated read).
  *
- * When VESTING_CONTRACT_ID and SOURCE_SECRET_KEY are set, simulates
- * `get_schedule(schedule_id)` on the live contract and returns the parsed
- * VestingSchedule. Falls back to a stub otherwise.
+ * Live branch: maps snake_case contract fields to documented camelCase names.
+ *   total_amount    -> totalAmount    (string)
+ *   claimed_amount  -> claimedAmount  (string)
+ *   start_time      -> startTime
+ *   cliff_duration  -> cliffDuration
+ *   total_duration  -> totalDuration
+ *   beneficiary, token and status passed through unchanged.
+ *
+ * Stub branch: returns the same key set with zeroed amounts and status Active
+ * so a client written against VestingSchedule parses both branches.
  */
 router.get('/schedule/:id', contractIdMiddleware, async (req, res, next) => {
   try {
@@ -74,6 +88,14 @@ router.get('/schedule/:id', contractIdMiddleware, async (req, res, next) => {
       data: {
         id: Number(scheduleId),
         contractId: req.contractId,
+        beneficiary: null,
+        token: null,
+        totalAmount: '0',
+        claimedAmount: '0',
+        startTime: 0,
+        cliffDuration: 0,
+        totalDuration: 0,
+        status: 'Active',
         note: 'Connect VESTING_CONTRACT_ID and SOURCE_SECRET_KEY to read live data.',
       },
     });
@@ -134,6 +156,239 @@ router.get('/claimable/:id', async (req, res, next) => {
 });
 
 /**
+ * GET /api/vesting/progress/:id
+ *
+ * Returns a full progress snapshot for a schedule: totalAmount, claimed,
+ * vested, claimable, unvested and status.  All amounts are returned as strings
+ * so large i128 values survive JSON serialisation.
+ *
+ * Maps to the contract's get_vesting_progress read-only view (no TTL bump).
+ *
+ * Stub: same key set with zero amounts so clients can be built against the
+ * documented VestingProgress type without a live contract.
+ */
+router.get('/progress/:id', contractIdMiddleware, async (req, res, next) => {
+  try {
+    let scheduleId;
+    try {
+      scheduleId = BigInt(req.params.id);
+      if (scheduleId <= 0n) throw new Error('non-positive');
+    } catch {
+      return res.status(400).json({ error: 'scheduleId must be a positive integer' });
+    }
+
+    logger.info(`get_vesting_progress id=${scheduleId}`);
+
+    const isLive = !!(process.env.VESTING_CONTRACT_ID && process.env.SOURCE_SECRET_KEY);
+
+    if (isLive) {
+      try {
+        const { scValToNative, Keypair: SdkKeypair } = require('@stellar/stellar-sdk');
+        const sourceKeypair = SdkKeypair.fromSecret(process.env.SOURCE_SECRET_KEY);
+        const simResult = await simulateContractCall({
+          contractId: req.contractId,
+          method: 'get_vesting_progress',
+          args: [nativeToScVal(scheduleId, { type: 'u64' })],
+          sourceKeypair,
+        });
+        const raw = scValToNative(simResult.result.retval);
+        return res.json({
+          success: true,
+          data: {
+            id: Number(scheduleId),
+            contractId: req.contractId,
+            totalAmount: raw.total_amount.toString(),
+            claimed: raw.claimed.toString(),
+            vested: raw.vested.toString(),
+            claimable: raw.claimable.toString(),
+            unvested: raw.unvested.toString(),
+            status: raw.status,
+          },
+        });
+      } catch (simErr) {
+        logger.error(`get_vesting_progress simulation failed: ${simErr.message}`);
+        return next(simErr);
+      }
+    }
+
+    res.json({
+      success: true,
+      data: {
+        id: Number(scheduleId),
+        contractId: req.contractId,
+        totalAmount: '0',
+        claimed: '0',
+        vested: '0',
+        claimable: '0',
+        unvested: '0',
+        status: 'Active',
+        note: 'Connect VESTING_CONTRACT_ID and SOURCE_SECRET_KEY to read live data.',
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/vesting/unvested/:id
+ *
+ * Returns the still-unvested amount for a schedule as a string.
+ * Maps to the contract's get_unvested_amount read-only view (no TTL bump).
+ *
+ * Stub: { id, contractId, unvested: '0', note }.
+ */
+router.get('/unvested/:id', contractIdMiddleware, async (req, res, next) => {
+  try {
+    let scheduleId;
+    try {
+      scheduleId = BigInt(req.params.id);
+      if (scheduleId <= 0n) throw new Error('non-positive');
+    } catch {
+      return res.status(400).json({ error: 'scheduleId must be a positive integer' });
+    }
+
+    logger.info(`get_unvested_amount id=${scheduleId}`);
+
+    const isLive = !!(process.env.VESTING_CONTRACT_ID && process.env.SOURCE_SECRET_KEY);
+
+    if (isLive) {
+      try {
+        const { scValToNative, Keypair: SdkKeypair } = require('@stellar/stellar-sdk');
+        const sourceKeypair = SdkKeypair.fromSecret(process.env.SOURCE_SECRET_KEY);
+        const simResult = await simulateContractCall({
+          contractId: req.contractId,
+          method: 'get_unvested_amount',
+          args: [nativeToScVal(scheduleId, { type: 'u64' })],
+          sourceKeypair,
+        });
+        const raw = scValToNative(simResult.result.retval);
+        return res.json({
+          success: true,
+          data: {
+            id: Number(scheduleId),
+            contractId: req.contractId,
+            unvested: raw.toString(),
+          },
+        });
+      } catch (simErr) {
+        logger.error(`get_unvested_amount simulation failed: ${simErr.message}`);
+        return next(simErr);
+      }
+    }
+
+    res.json({
+      success: true,
+      data: {
+        id: Number(scheduleId),
+        contractId: req.contractId,
+        unvested: '0',
+        note: 'Connect VESTING_CONTRACT_ID and SOURCE_SECRET_KEY to read live data.',
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/vesting/schedules
+ *
+ * Returns a paginated list of schedule summaries.
+ * Query params: offset (default 0), limit (default 50, max 50).
+ *
+ * Default limit is 50: this protects the JSON payload size and matches the
+ * contract's get_schedules_paginated read-only view which also takes an offset
+ * and a limit.  Callers must pass explicit pagination params to retrieve pages
+ * beyond the first.
+ *
+ * Returns 400 when offset or limit are non-integers, negative, or when limit
+ * exceeds 50.
+ */
+router.get('/schedules', contractIdMiddleware, async (req, res, next) => {
+  try {
+    const rawOffset = req.query.offset !== undefined ? req.query.offset : '0';
+    const rawLimit = req.query.limit !== undefined ? req.query.limit : String(SCHEDULES_DEFAULT_LIMIT);
+
+    const offsetCheck = nonNegativeInteger(rawOffset);
+    if (!offsetCheck.valid) {
+      return res.status(400).json({ error: `offset: ${offsetCheck.message}` });
+    }
+    const limitCheck = nonNegativeInteger(rawLimit);
+    if (!limitCheck.valid) {
+      return res.status(400).json({ error: `limit: ${limitCheck.message}` });
+    }
+
+    const offset = Number(rawOffset);
+    const limit = Number(rawLimit);
+
+    if (limit > SCHEDULES_MAX_LIMIT) {
+      return res.status(400).json({ error: `limit must not exceed ${SCHEDULES_MAX_LIMIT}` });
+    }
+    if (limit === 0) {
+      return res.status(400).json({ error: 'limit must be a positive integer' });
+    }
+
+    logger.info(`get_schedules_paginated offset=${offset} limit=${limit}`);
+
+    const isLive = !!(process.env.VESTING_CONTRACT_ID && process.env.SOURCE_SECRET_KEY);
+
+    if (isLive) {
+      try {
+        const { scValToNative, Keypair: SdkKeypair } = require('@stellar/stellar-sdk');
+        const sourceKeypair = SdkKeypair.fromSecret(process.env.SOURCE_SECRET_KEY);
+        const simResult = await simulateContractCall({
+          contractId: req.contractId,
+          method: 'get_schedules_paginated',
+          args: [
+            nativeToScVal(BigInt(offset), { type: 'u64' }),
+            nativeToScVal(BigInt(limit), { type: 'u64' }),
+          ],
+          sourceKeypair,
+        });
+        const rawItems = scValToNative(simResult.result.retval);
+        const items = rawItems.map((raw, i) => ({
+          id: offset + i,
+          beneficiary: raw.beneficiary,
+          token: raw.token,
+          totalAmount: raw.total_amount.toString(),
+          claimedAmount: raw.claimed_amount.toString(),
+          startTime: Number(raw.start_time),
+          cliffDuration: Number(raw.cliff_duration),
+          totalDuration: Number(raw.total_duration),
+          status: raw.status,
+        }));
+        return res.json({
+          success: true,
+          data: {
+            contractId: req.contractId,
+            offset,
+            limit,
+            items,
+          },
+        });
+      } catch (simErr) {
+        logger.error(`get_schedules_paginated simulation failed: ${simErr.message}`);
+        return next(simErr);
+      }
+    }
+
+    res.json({
+      success: true,
+      data: {
+        contractId: req.contractId,
+        offset,
+        limit,
+        items: [],
+        note: 'Connect VESTING_CONTRACT_ID and SOURCE_SECRET_KEY to read live data.',
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * POST /api/vesting/schedule
  * Body: { contractId, from, beneficiary, tokenAddress, totalAmount,
  *         startTime, cliffDuration, totalDuration, signerKey }
@@ -145,7 +400,7 @@ router.post('/schedule', contractIdMiddleware, async (req, res, next) => {
       startTime, cliffDuration, totalDuration,
     } = req.body;
 
-    if (!from || !beneficiary || !tokenAddress || !totalAmount) {
+    if (!from || !beneficiary || !tokenAddress || totalAmount === undefined || totalAmount === null || totalAmount === '') {
       return res.status(400).json({ error: 'Missing required fields' });
     }
     if (!validateStellarAddress(from)) {
@@ -159,6 +414,9 @@ router.post('/schedule', contractIdMiddleware, async (req, res, next) => {
     }
     if (Number(totalAmount) <= 0) {
       return res.status(400).json({ error: 'totalAmount must be positive' });
+    }
+    if (!totalDuration || Number(totalDuration) <= 0) {
+      return res.status(400).json({ error: 'totalDuration must be positive' });
     }
     if (Number(cliffDuration) > Number(totalDuration)) {
       return res.status(400).json({ error: 'cliffDuration cannot exceed totalDuration' });
@@ -187,11 +445,20 @@ router.post('/schedule', contractIdMiddleware, async (req, res, next) => {
 
 /**
  * POST /api/vesting/claim
- * Body: { contractId, scheduleId, beneficiary }
+ * Body: { contractId, scheduleId, beneficiary, sourceAccount? }
+ *
+ * When sourceAccount (a Stellar public key) is supplied and live contract
+ * configuration exists (VESTING_CONTRACT_ID + STELLAR_RPC_URL reachable),
+ * the route assembles an unsigned Soroban transaction envelope and returns its
+ * base64 XDR as unsignedTransactionXdr.  The server never signs anything and
+ * never reads a secret key; signing belongs to the caller.
+ *
+ * Without sourceAccount the response shape is unchanged so existing clients
+ * are unaffected.
  */
 router.post('/claim', contractIdMiddleware, async (req, res, next) => {
   try {
-    const { scheduleId, beneficiary } = req.body;
+    const { scheduleId, beneficiary, sourceAccount } = req.body;
     if (!scheduleId || !beneficiary) {
       return res.status(400).json({ error: 'scheduleId and beneficiary are required' });
     }
@@ -199,6 +466,33 @@ router.post('/claim', contractIdMiddleware, async (req, res, next) => {
       return res.status(400).json({ error: 'invalid Stellar address: beneficiary' });
     }
     logger.info(`claim scheduleId=${scheduleId} by=${beneficiary}`);
+
+    const isLive = !!(process.env.VESTING_CONTRACT_ID && sourceAccount);
+
+    if (isLive) {
+      try {
+        const unsignedTransactionXdr = await buildUnsignedTransaction({
+          contractId: req.contractId,
+          method: 'claim',
+          args: [nativeToScVal(BigInt(scheduleId), { type: 'u64' })],
+          sourcePublicKey: sourceAccount,
+        });
+        return res.status(202).json({
+          success: true,
+          message: 'Claim transaction ready for signing.',
+          data: {
+            scheduleId,
+            beneficiary,
+            contractId: req.contractId,
+            unsignedTransactionXdr,
+          },
+        });
+      } catch (buildErr) {
+        logger.error(`buildUnsignedTransaction failed for claim: ${buildErr.message}`);
+        return next(buildErr);
+      }
+    }
+
     res.status(202).json({
       success: true,
       message: 'Claim transaction ready for signing.',
@@ -216,7 +510,7 @@ router.post('/claim', contractIdMiddleware, async (req, res, next) => {
 router.post('/revoke', contractIdMiddleware, async (req, res, next) => {
   try {
     const { scheduleId, recipient } = req.body;
-    if (!scheduleId || !recipient) {
+    if (scheduleId === undefined || scheduleId === null || scheduleId === '' || !recipient) {
       return res.status(400).json({ error: 'scheduleId and recipient are required' });
     }
     if (!validateStellarAddress(recipient)) {
