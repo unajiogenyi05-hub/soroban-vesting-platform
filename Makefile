@@ -5,8 +5,8 @@ CONTRACTS := vesting multisig token
 NETWORK   ?= testnet
 SOURCE    ?= $(shell grep SOURCE_ACCOUNT .env 2>/dev/null | cut -d= -f2)
 
-.PHONY: help setup build build-optimized test test-coverage fmt fmt-check lint \
-        lint-all ci-check check-env clean \
+.PHONY: help setup build build-optimized test test-coverage fmt fmt-fix \
+        fmt-check lint lint-all ci-check check-env clean \
         deploy-testnet deploy-mainnet fund \
         backend-install backend-dev backend-start backend-test backend-ci-check
 
@@ -21,7 +21,8 @@ help:
 	@echo "    make build-optimized  Build + optimize WASM sizes"
 	@echo "    make test             Run all contract unit tests"
 	@echo "    make test-coverage    Run tarpaulin and produce HTML coverage report"
-	@echo "    make fmt              Format Rust code"
+	@echo "    make fmt              Alias for fmt-fix (format Rust code)"
+	@echo "    make fmt-fix          Format Rust code in place (cargo fmt --all)"
 	@echo "    make fmt-check        Check Rust formatting without rewriting files"
 	@echo "    make lint             fmt-check + clippy (--target wasm32v1-none)"
 	@echo "    make ci-check         Run CI checks locally (fmt, clippy, tests,"
@@ -63,7 +64,9 @@ test:
 	cargo test --all
 
 # ── Lint ──────────────────────────────────────────────────────────────────────
-fmt:
+fmt: fmt-fix
+
+fmt-fix:
 	cargo fmt --all
 
 fmt-check:
