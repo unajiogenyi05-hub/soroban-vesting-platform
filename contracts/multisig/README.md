@@ -146,7 +146,7 @@ Authorization: `caller` (must be an owner and the proposer).
 - `"only proposer can cancel"` — `caller` is not the proposer
 - `"not an owner"` — `caller` is not in the owner set
 
-**Events:** `("cancelled",)` → `proposal_id: u64`
+**Events:** `("cancelled",)` → `(proposal_id: u64, caller: Address)`
 
 ---
 
@@ -241,7 +241,7 @@ See [docs/ttl.md](../../docs/ttl.md).
 | `("confirmed",)` | `(proposal_id, owner)` | `confirm` |
 | `("revoked",)` | `(proposal_id, owner)` | `revoke_confirmation` |
 | `("executed",)` | `proposal_id` | `execute` |
-| `("cancelled",)` | `proposal_id` | `cancel` |
+| `("cancelled",)` | `(proposal_id, caller)` | `cancel` |
 | `("ownerAdd",)` | `new_owner` | `execute` (AddOwner action) |
 | `("ownerRm",)` | `owner` | `execute` (RemoveOwner action) |
 

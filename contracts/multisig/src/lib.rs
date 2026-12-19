@@ -423,7 +423,7 @@ impl MultisigContract {
     /// - `"not an owner"` — `caller` is not in the current owner set.
     ///
     /// # Events
-    /// Emits `("cancelled",)` → `proposal_id: u64`.
+    /// Emits `("cancelled",)` → `(proposal_id: u64, caller: Address)`.
     pub fn cancel(env: Env, caller: Address, proposal_id: u64) {
         Self::bump_instance(&env);
         caller.require_auth();
@@ -453,7 +453,7 @@ impl MultisigContract {
             PERSISTENT_BUMP_LEDGERS,
         );
 
-        env.events().publish((EVT_CANCELLED,), proposal_id);
+        env.events().publish((EVT_CANCELLED,), (proposal_id, caller));
     }
 
     // ── Read ────────────────────────────────────────────────────────────────
