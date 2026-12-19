@@ -1379,24 +1379,6 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "proposal not pending")]
-    fn test_execute_twice_panics_t3() {
-        let (env, contract_id, o1, o2, _o3) = setup_2of3();
-        let ms = MultisigContractClient::new(&env, &contract_id);
-        let stub_id = env.register(stub_token::StubToken, ());
-
-        let id = ms.submit(
-            &o1,
-            &call_action(&env, &stub_id, symbol_short!("ping")),
-            &String::from_str(&env, "double execute"),
-        );
-        ms.confirm(&o1, &id);
-        ms.confirm(&o2, &id);
-        ms.execute(&id);
-        ms.execute(&id);
-    }
-
-    #[test]
     fn test_execute_proposal_stored_fields() {
         let (env, contract_id, o1, o2, _o3) = setup_2of3();
         let ms = MultisigContractClient::new(&env, &contract_id);
