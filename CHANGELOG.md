@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- backend/package.json: `nodemonConfig` for `npm run dev` (#353). Nodemon now
+  watches only `src/` for `.js` / `.json` changes and ignores `**/*.test.js`
+  and `coverage/`, so test output and coverage artifacts no longer trigger
+  dev-server restarts.
 - README.md: added a `## Glossary` section defining cliff period, linear
   vesting, vesting schedule statuses (`Active`, `Completed`, `Revoked`,
   `Cancelled`), multisig threshold (N-of-M), unvested / vested / claimable
