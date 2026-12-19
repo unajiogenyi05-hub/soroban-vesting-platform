@@ -3,7 +3,9 @@
 
 CONTRACTS := vesting multisig token
 NETWORK   ?= testnet
-SOURCE    ?= $(shell grep SOURCE_ACCOUNT .env 2>/dev/null | cut -d= -f2)
+# SOURCE_ACCOUNT may be a stellar-cli key name, a G... public key, or an S... secret.
+# fund.sh resolves it to a G... address before calling Friendbot.
+SOURCE    ?= $(shell grep -v '^#' .env 2>/dev/null | grep '^SOURCE_ACCOUNT=' | cut -d= -f2-)
 
 .PHONY: help setup build build-optimized test fmt lint ci-check clean \
         deploy-testnet deploy-mainnet fund \
