@@ -65,6 +65,10 @@ npm test           # run Jest test suite
 npm run lint       # run ESLint
 ```
 
+`npm run dev` restarts only when `.js` / `.json` files inside `src/`
+change; `nodemonConfig` in `backend/package.json` excludes test files and
+the `coverage/` directory, so test runs do not trigger restarts.
+
 ### 4. Frontend
 
 ```bash

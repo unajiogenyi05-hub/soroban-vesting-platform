@@ -72,6 +72,10 @@ pub enum VestingError {
     /// already been reached (`now >= start_time`). Only pre-start schedules
     /// may be cancelled.
     ScheduleNotStarted = 11,
+    /// `update_beneficiary` was called at or after the schedule's cliff end
+    /// (`now >= start_time + cliff_duration`), when tokens may already be
+    /// claimable by the current beneficiary.
+    CliffAlreadyReached = 12,
 }
 
 // ─── Data types ────────────────────────────────────────────────────────────
@@ -1072,6 +1076,28 @@ impl VestingContract {
         end.saturating_sub(now)
     }
 
+    /// Return `true` once the schedule has reached its end time
+    /// (`elapsed >= total_duration`), `false` otherwise.
+    ///
+    /// Matches the `is_paused()` naming pattern for boolean state queries, so
+    /// clients do not need to fetch the full schedule and compare timestamps
+    /// themselves. Read-only — does not bump the instance or persistent TTL.
+    ///
+    /// # Auth
+    /// None.
+    ///
+    /// # Panics
+    /// - [`VestingError::ScheduleNotFound`] — schedule ID does not exist.
+    pub fn is_fully_vested(env: Env, schedule_id: u64) -> bool {
+        let schedule: VestingSchedule = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Schedule(schedule_id))
+            .unwrap_or_else(|| panic_with_error!(&env, VestingError::ScheduleNotFound));
+        let now = env.ledger().timestamp();
+        now.saturating_sub(schedule.start_time) >= schedule.total_duration
+    }
+
     /// Return `true` if a schedule with the given ID exists in storage,
     /// `false` otherwise.
     ///
@@ -1305,7 +1331,7 @@ mod tests {
     use super::*;
     use crate::test_helpers::{deploy_stellar_asset_token, deploy_vesting_with_admin};
     use soroban_sdk::testutils::{Address as _, Events, Ledger};
-    use soroban_sdk::{vec, Env};
+    use soroban_sdk::Env;
 
     // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -3362,7 +3388,7 @@ mod tests {
 
     /// At or after the cliff end the call must panic with CliffAlreadyReached.
     #[test]
-    #[should_panic(expected = "Error(Contract, #11)")]
+    #[should_panic(expected = "Error(Contract, #12)")]
     fn test_update_beneficiary_panics_after_cliff() {
         let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 100_000);
@@ -4379,7 +4405,7 @@ mod tests {
         assert_eq!(vesting.get_claimable(&id), 0);
     }
 
-    // ── Issue #62: create_schedule when cliff_duration equals total_duration ─
+    // ── Issue #346 (formerly #62): cliff_duration == total_duration ──────────
     //
     // When cliff_duration == total_duration the entire period is a cliff —
     // there is no linear release phase.  The transition from 0 to total_amount
@@ -4393,7 +4419,7 @@ mod tests {
     //   - claim() returns 1_000; schedule transitions to Completed
 
     #[test]
-    fn test_create_schedule_cliff_equals_duration() {
+    fn test_cliff_equals_duration_instant_unlock() {
         let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 1_000);
         let vesting = VestingContractClient::new(&env, &vesting_id);

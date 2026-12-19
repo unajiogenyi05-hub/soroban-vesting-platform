@@ -7,10 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
-- Makefile: `fmt-fix` target (#355). Runs `cargo fmt --all` in write mode so
-  contributors can fix Rust formatting with one command; the existing `fmt`
-  target is now an alias for `fmt-fix`, while `fmt-check` remains the
-  read-only gate used by CI (`make lint` / `make ci-check`).
+- backend/package.json: `nodemonConfig` for `npm run dev` (#353). Nodemon now
+  watches only `src/` for `.js` / `.json` changes and ignores `**/*.test.js`
+  and `coverage/`, so test output and coverage artifacts no longer trigger
+  dev-server restarts.
 - README.md: added a `## Glossary` section defining cliff period, linear
   vesting, vesting schedule statuses (`Active`, `Completed`, `Revoked`,
   `Cancelled`), multisig threshold (N-of-M), unvested / vested / claimable
@@ -26,6 +26,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   return values. The `execute()` documentation now explicitly describes its
   permissionless semantics and threshold-only authorization (#258).
 ### Fixed
+- contracts/vesting/src/lib.rs: restored compilation of the vesting test
+  target, which was broken on `main`. Re-added the `VestingError::CliffAlreadyReached`
+  variant (now code 12, since `ScheduleNotStarted` occupies 11) that
+  `update_beneficiary` still panics with, and restored the
+  `is_fully_vested(env, schedule_id) -> bool` view function (#314) whose
+  four tests still referenced it. `test_update_beneficiary_panics_after_cliff`
+  now expects error code 12. Updated `docs/error-reference.md` and
+  `contracts/vesting/README.md` accordingly.
+- contracts/multisig/src/lib.rs: restored compilation of the multisig test
+  target. The `test_proposal_count_increments_correctly` and three
+  `test_is_executable_*` tests had been appended inside `mod prop_tests`,
+  where the `tests`-module helpers (`setup_2of3`, `call_action`,
+  `stub_token`) are not in scope; they now live in `mod tests` next to the
+  other unit tests. No test logic changed; the three duplicated
+  `test_is_executable_*` copies (the originals at their existing location were
+  kept) and an unused `vec` import in the vesting tests were removed.
 - backend/src/routes/vesting.test.js: fixed test suite crash caused by the
   ESM-only `uint8array-extras` transitive dependency of `@stellar/stellar-sdk`
   breaking Jest's CommonJS transform (#108). Added a full `jest.mock` for

@@ -436,6 +436,17 @@ Read-only; does not extend TTL.
 
 ---
 
+### `is_fully_vested(env, schedule_id: u64) -> bool`
+
+Returns `true` once `elapsed >= total_duration`, `false` otherwise. Matches
+the `is_paused()` naming pattern for boolean state queries, so clients do not
+need to fetch the full schedule and compare timestamps themselves.
+Read-only; does not extend TTL.
+
+**Panics:** `VestingError::ScheduleNotFound` (6) — schedule ID does not exist
+
+---
+
 ### `schedule_exists(env, schedule_id: u64) -> bool`
 
 Returns `true` if a schedule with the given ID exists in storage, `false`
@@ -913,7 +924,7 @@ Each row shows the function that raises it, the stable error code (from the
 |:----------:|------------------------|----------------------|
 | 6 | `ScheduleNotFound` | No schedule exists with the given `schedule_id` |
 | 7 | `ScheduleNotActive` | Schedule status is already `Revoked` or `Completed` |
-| 11 | `CliffAlreadyReached` | Current ledger timestamp ≥ `start_time + cliff_duration` |
+| 12 | `CliffAlreadyReached` | Current ledger timestamp ≥ `start_time + cliff_duration` |
 
 ### `pause` / `unpause` / `transfer_admin`
 

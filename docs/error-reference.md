@@ -21,12 +21,13 @@ variant. Both are listed below.
 | 3 | `CliffExceedsDuration` | `create_schedule`, `batch_create_schedule` | `cliff_duration > total_duration` |
 | 4 | `StartPlusCliffOverflow` | `create_schedule`, `batch_create_schedule` | `start_time + cliff_duration` would overflow `u64` |
 | 5 | `StartPlusDurationOverflow` | `create_schedule`, `batch_create_schedule` | `start_time + total_duration` would overflow `u64` |
-| 6 | `ScheduleNotFound` | `claim`, `revoke`, `cancel_schedule`, `get_schedule`, `get_claimable`, `get_claimable_at`, `get_vesting_progress`, `get_claimed_by_beneficiary`, `is_claimable`, `get_unvested_amount`, `time_until_fully_vested`, `schedule_exists` | No schedule exists with the given ID |
-| 7 | `ScheduleNotActive` | `revoke`, `cancel_schedule`, `transfer_beneficiary` | Schedule is already `Revoked`, `Completed`, or `Cancelled` |
+| 6 | `ScheduleNotFound` | `claim`, `revoke`, `cancel_schedule`, `get_schedule`, `get_claimable`, `get_claimable_at`, `get_vesting_progress`, `get_claimed_by_beneficiary`, `is_claimable`, `get_unvested_amount`, `time_until_fully_vested`, `is_fully_vested`, `schedule_exists`, `update_beneficiary` | No schedule exists with the given ID |
+| 7 | `ScheduleNotActive` | `revoke`, `cancel_schedule`, `transfer_beneficiary`, `update_beneficiary` | Schedule is already `Revoked`, `Completed`, or `Cancelled` |
 | 8 | `NothingToClaim` | `claim` | Vested minus claimed is zero or negative |
 | 9 | `ContractIsPaused` | `create_schedule`, `batch_create_schedule`, `claim` | Contract is paused |
 | 10 | `BatchEmpty` | `batch_create_schedule` | Input `params` vector is empty |
 | 11 | `ScheduleNotStarted` | `cancel_schedule` | `now >= start_time`; schedule has already started (use `revoke` instead) |
+| 12 | `CliffAlreadyReached` | `update_beneficiary` | `now >= start_time + cliff_duration`; tokens may already be claimable by the current beneficiary |
 
 ### String panics
 
