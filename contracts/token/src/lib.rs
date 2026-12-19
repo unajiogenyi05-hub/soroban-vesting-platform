@@ -84,6 +84,9 @@ impl TokenContract {
         if decimals > 18 {
             panic!("decimals too large");
         }
+        if initial_supply < 0 {
+            panic!("amount must be positive");
+        }
 
         env.storage().instance().set(&ADMIN, &admin);
         env.storage().instance().set(&PAUSED, &false);
@@ -458,6 +461,46 @@ mod tests {
         let token = TokenContractClient::new(&env, &contract_id);
         assert_eq!(token.total_supply(), 1_000_000);
         assert_eq!(token.balance(&admin), 1_000_000);
+    }
+
+    /// Constructor with zero initial_supply deploys successfully with no tokens minted.
+    #[test]
+    fn test_zero_initial_supply_deploys_ok() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let admin = Address::generate(&env);
+        let contract_id = env.register(
+            TokenContract,
+            (
+                admin.clone(),
+                String::from_str(&env, "Test"),
+                String::from_str(&env, "TST"),
+                7u32,
+                0i128,
+            ),
+        );
+        let token = TokenContractClient::new(&env, &contract_id);
+        assert_eq!(token.total_supply(), 0);
+        assert_eq!(token.balance(&admin), 0);
+    }
+
+    /// Constructor rejects a negative initial_supply with "amount must be positive".
+    #[test]
+    #[should_panic(expected = "amount must be positive")]
+    fn test_negative_initial_supply_panics() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let admin = Address::generate(&env);
+        env.register(
+            TokenContract,
+            (
+                admin.clone(),
+                String::from_str(&env, "Test"),
+                String::from_str(&env, "TST"),
+                7u32,
+                -1i128,
+            ),
+        );
     }
 
     #[test]
