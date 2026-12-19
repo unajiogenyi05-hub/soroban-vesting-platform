@@ -88,7 +88,7 @@ The workspace pins a single version of `soroban-sdk` in the root
 
 ```toml
 [workspace.dependencies]
-soroban-sdk = "27.0.6"
+soroban-sdk = "30.0.0"
 ```
 
 When a new SDK version is released, follow these five steps.
@@ -111,7 +111,7 @@ Edit the workspace root `Cargo.toml` and change the version pin:
 
 ```toml
 [workspace.dependencies]
-soroban-sdk = "28.0.0"   # ← new version
+soroban-sdk = "30.0.0"   # ← new version
 ```
 
 All three contracts (`token`, `vesting`, `multisig`) share this single pin via
@@ -142,7 +142,7 @@ The GitHub Actions workflow at [`.github/workflows/ci.yml`](../.github/workflows
 pins `stellar/stellar-cli` to a specific release:
 
 ```yaml
-- uses: stellar/stellar-cli@v28.0.0
+- uses: stellar/stellar-cli@v30.0.1
 ```
 
 The Stellar CLI release that is compatible with a given SDK version is listed

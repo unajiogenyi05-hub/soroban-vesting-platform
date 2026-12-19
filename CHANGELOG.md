@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- .github/workflows/ci.yml, .github/workflows/release.yml: pin stellar-cli to `v30.0.1` (commit `f2a7b74175c34585f3b30a1abf42a2d41cbcc390`) to match the workspace `soroban-sdk = "30.0.0"` requirement; the previous v28.0.0 pin caused the SDK build script to reject compilation with `soroban-sdk requires stellar-cli v30.0.0+`. Also fix the invalid `uses: dtolnay/rust-toolchain@${{ matrix.toolchain }}` expression in ci.yml (expressions are not evaluated in `uses` fields). Closes #496.
+- SECURITY.md: correct SDK version claim from `27.0.6` to `30.0.0` to match Cargo.toml.
+- docs/architecture.md: update soroban-sdk version references in the upgrade walkthrough from `27.0.6`/`28.0.0` to `30.0.0`, and update the stellar-cli pin example from `v28.0.0` to `v30.0.1`.
+
 ### Added
 - scripts/deploy-multisig.sh: standalone script to deploy the multisig
   contract to any Stellar network with configurable `OWNERS` (JSON array),
