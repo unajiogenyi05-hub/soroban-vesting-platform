@@ -18,7 +18,7 @@ const { Router } = require('express');
 const { Keypair, nativeToScVal, scValToNative } = require('@stellar/stellar-sdk');
 const { simulateContractCall, validateStellarAddress } = require('../services/stellar');
 const logger = require('../logger');
-const { isValidStellarAddress } = require('../utils/stellar');
+const { positiveAmount } = require('../utils/validate');
 
 const router = Router();
 const contractIdMiddleware = require('../middleware/contractId')(
@@ -57,8 +57,11 @@ router.get('/info', contractIdMiddleware, async (req, res, next) => {
       const [nameResult, symbolResult, decimalsResult, totalSupplyResult] =
         await Promise.all([call('name'), call('symbol'), call('decimals'), call('total_supply')]);
 
-      const name = scValToNative(nameResult.result.retval);
-      const symbol = scValToNative(symbolResult.result.retval);
+      // Convert every scalar to a JSON-safe primitive: scValToNative may
+      // return BigInt for string/bytes-backed values, which res.json cannot
+      // serialize.
+      const name = String(scValToNative(nameResult.result.retval));
+      const symbol = String(scValToNative(symbolResult.result.retval));
       const decimals = Number(scValToNative(decimalsResult.result.retval));
       const totalSupply = scValToNative(totalSupplyResult.result.retval).toString();
 
@@ -157,12 +160,12 @@ router.get('/allowance', contractIdMiddleware, async (req, res, next) => {
 router.post('/mint', contractIdMiddleware, async (req, res, next) => {
   try {
     const { to, amount } = req.body;
-    if (!to || !amount) return res.status(400).json({ error: 'to and amount required' });
-    if (rejectInvalidAddress(res, 'to', to)) return;
-    if (Number(amount) <= 0) return res.status(400).json({ error: 'amount must be positive' });
-    if (!isValidStellarAddress(to)) {
-      return res.status(400).json({ error: 'to must be a valid Stellar address' });
+    if (!to || amount === undefined || amount === null || amount === '') {
+      return res.status(400).json({ error: 'to and amount required' });
     }
+    if (rejectInvalidAddress(res, 'to', to)) return;
+    const amountCheck = positiveAmount(amount);
+    if (!amountCheck.valid) return res.status(400).json({ error: amountCheck.message });
     logger.info(`mint to=${to} amount=${amount}`);
     res.status(202).json({
       success: true,
@@ -177,9 +180,12 @@ router.post('/mint', contractIdMiddleware, async (req, res, next) => {
 router.post('/burn', contractIdMiddleware, async (req, res, next) => {
   try {
     const { from, amount } = req.body;
-    if (!from || !amount) return res.status(400).json({ error: 'from and amount required' });
-    if (Number(amount) <= 0) return res.status(400).json({ error: 'amount must be positive' });
+    if (!from || amount === undefined || amount === null || amount === '') {
+      return res.status(400).json({ error: 'from and amount required' });
+    }
     if (rejectInvalidAddress(res, 'from', from)) return;
+    const amountCheck = positiveAmount(amount);
+    if (!amountCheck.valid) return res.status(400).json({ error: amountCheck.message });
     res.status(202).json({
       success: true,
       message: 'Burn transaction ready.',
@@ -198,6 +204,8 @@ router.post('/transfer', contractIdMiddleware, async (req, res, next) => {
     }
     if (rejectInvalidAddress(res, 'from', from)) return;
     if (rejectInvalidAddress(res, 'to', to)) return;
+    const amountCheck = positiveAmount(amount);
+    if (!amountCheck.valid) return res.status(400).json({ error: amountCheck.message });
     res.status(202).json({
       success: true,
       message: 'Transfer transaction ready.',
@@ -216,6 +224,9 @@ router.post('/approve', contractIdMiddleware, async (req, res, next) => {
     }
     if (rejectInvalidAddress(res, 'owner', owner)) return;
     if (rejectInvalidAddress(res, 'spender', spender)) return;
+    // Zero is allowed here: approving an amount of 0 resets an allowance.
+    const amountCheck = positiveAmount(amount, { allowZero: true });
+    if (!amountCheck.valid) return res.status(400).json({ error: amountCheck.message });
     res.status(202).json({
       success: true,
       message: 'Approve transaction ready.',

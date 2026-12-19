@@ -44,6 +44,14 @@ const app = require('../index');
 // Valid G… Stellar address used in balance tests (56 chars: G + 55 base-32 chars)
 const VALID_ADDR = 'GBMOMCDFID6S4ALFZP36ZIVA3RXDEZ6K5IAD5K3IQ3UNYTZHQN4BPMEA';
 
+// Fixtures for the mutation-route tests.  Address validity is decided by the
+// mocked validateStellarAddress (see the jest.mock factory above): any string
+// starting with 'G' is accepted except the strings listed in its exclusion
+// list.  INVALID is one of those excluded strings.
+const ADDR_A = 'GABC';
+const ADDR_B = 'GDEF';
+const INVALID = 'not-a-stellar-address';
+
 describe('Token routes', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -282,13 +290,42 @@ describe('Token routes', () => {
         .post('/api/token/transfer')
         .send({ from: ADDR_A, to: ADDR_B, amount: 500 });
       expect(res.status).toBe(202);
+      expect(res.body.success).toBe(true);
+      expect(res.body.message).toBe('Transfer transaction ready.');
+      expect(res.body.data).toMatchObject({ from: ADDR_A, to: ADDR_B, amount: 500 });
+      expect(res.body.data).toHaveProperty('contractId', process.env.TOKEN_CONTRACT_ID);
     });
 
-    it('returns 400 when fields missing', async () => {
+    it('returns 400 when from is missing', async () => {
       const res = await request(app)
         .post('/api/token/transfer')
-        .send({ from: ADDR_A });
+        .send({ to: ADDR_B, amount: 500 });
       expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/from, to and amount required/);
+    });
+
+    it('returns 400 when to is missing', async () => {
+      const res = await request(app)
+        .post('/api/token/transfer')
+        .send({ from: ADDR_A, amount: 500 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/from, to and amount required/);
+    });
+
+    it('returns 400 when amount is missing', async () => {
+      const res = await request(app)
+        .post('/api/token/transfer')
+        .send({ from: ADDR_A, to: ADDR_B });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/from, to and amount required/);
+    });
+
+    it('returns 400 when amount is the empty string', async () => {
+      const res = await request(app)
+        .post('/api/token/transfer')
+        .send({ from: ADDR_A, to: ADDR_B, amount: '' });
+      expect(res.status).toBe(400);
+      expect(res.body).toHaveProperty('error');
     });
 
     it('returns 400 with descriptive error when from is an invalid Stellar address', async () => {
@@ -312,6 +349,7 @@ describe('Token routes', () => {
         .post('/api/token/transfer')
         .send({ from: 'GABC', to: 'GDEF', amount: 0 });
       expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/amount must be positive/);
     });
 
     it('returns 400 when amount is negative', async () => {
@@ -319,6 +357,7 @@ describe('Token routes', () => {
         .post('/api/token/transfer')
         .send({ from: 'GABC', to: 'GDEF', amount: -5 });
       expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/amount must be positive/);
     });
 
     it('returns 400 when amount is a non-numeric string', async () => {
@@ -326,6 +365,7 @@ describe('Token routes', () => {
         .post('/api/token/transfer')
         .send({ from: 'GABC', to: 'GDEF', amount: 'abc' });
       expect(res.status).toBe(400);
+      expect(res.body).toHaveProperty('error');
     });
 
     it('returns 400 when amount is a boolean', async () => {
@@ -333,6 +373,7 @@ describe('Token routes', () => {
         .post('/api/token/transfer')
         .send({ from: 'GABC', to: 'GDEF', amount: true });
       expect(res.status).toBe(400);
+      expect(res.body).toHaveProperty('error');
     });
 
     it('returns 202 when amount is a numeric string', async () => {
@@ -340,6 +381,7 @@ describe('Token routes', () => {
         .post('/api/token/transfer')
         .send({ from: 'GABC', to: 'GDEF', amount: '100' });
       expect(res.status).toBe(202);
+      expect(res.body.data).toMatchObject({ amount: '100' });
     });
   });
 
@@ -402,9 +444,9 @@ describe('Token routes', () => {
     });
   });
 
-  // ── burn ─────────────────────────────────────────────────────────────────
+  // ── amount validation edge cases (burn / approve) ───────────────────────────
 
-  describe('POST /api/token/burn', () => {
+  describe('Amount validation edge cases (burn / approve)', () => {
     it('returns 202 with valid body', async () => {
       const res = await request(app)
         .post('/api/token/burn')
