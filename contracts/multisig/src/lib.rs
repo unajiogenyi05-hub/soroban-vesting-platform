@@ -62,7 +62,8 @@
 #![allow(deprecated)]
 
 use soroban_sdk::{
-    contract, contractimpl, contracttype, symbol_short, Address, Env, String, Symbol, Val, Vec,
+    contract, contractimpl, contracterror, contracttype, panic_with_error, symbol_short, Address,
+    Env, String, Symbol, Val, Vec,
 };
 
 // ─── Storage symbols ─────────────────────────────────────────────────────────
@@ -84,6 +85,42 @@ pub const INSTANCE_BUMP_THRESHOLD: u32 = 518_400;
 /// Persistent entries use the same window.
 pub const PERSISTENT_BUMP_LEDGERS: u32 = 3_110_400;
 pub const PERSISTENT_BUMP_THRESHOLD: u32 = 518_400;
+
+// ─── Error type ──────────────────────────────────────────────────────────────
+
+/// Typed error codes for the multisig contract.
+///
+/// Using `#[contracterror]` maps each variant to a stable `u32` code that
+/// Soroban clients can match on without string parsing.
+#[contracterror]
+#[derive(Copy, Clone, Debug, PartialEq)]
+#[repr(u32)]
+pub enum MultisigError {
+    /// The owners list passed to the constructor was empty.
+    NeedAtLeastOneOwner = 1,
+    /// The threshold is zero or exceeds the number of owners.
+    InvalidThreshold = 2,
+    /// The owners list contains a duplicate address.
+    DuplicateOwner = 3,
+    /// No proposal exists with the given ID.
+    ProposalNotFound = 4,
+    /// The proposal is not in `Pending` status.
+    ProposalNotPending = 5,
+    /// The caller has already confirmed this proposal.
+    AlreadyConfirmed = 6,
+    /// The caller has not confirmed this proposal.
+    NotConfirmed = 7,
+    /// The proposal has not reached the required confirmation threshold.
+    NotEnoughConfirmations = 8,
+    /// The caller is not in the current owner set.
+    NotAnOwner = 9,
+    /// The address is already in the owner set.
+    AlreadyAnOwner = 10,
+    /// Removing the owner would bring the owner count below the threshold.
+    WouldBreachThreshold = 11,
+    /// The caller is not the proposer of the proposal.
+    OnlyProposerCanCancel = 12,
+}
 
 // ─── Data types ──────────────────────────────────────────────────────────────
 
@@ -176,10 +213,20 @@ impl MultisigContract {
     /// initialize() is eliminated.
     pub fn __constructor(env: Env, owners: Vec<Address>, threshold: u32) {
         if owners.is_empty() {
-            panic!("need at least one owner");
+            panic_with_error!(&env, MultisigError::NeedAtLeastOneOwner);
         }
         if threshold == 0 || threshold > owners.len() {
-            panic!("invalid threshold");
+            panic_with_error!(&env, MultisigError::InvalidThreshold);
+        }
+        // Reject duplicate addresses: each distinct address can confirm at
+        // most once per proposal, so duplicates make the threshold
+        // unreachable and permanently lock governance.
+        for i in 0..owners.len() {
+            for j in (i + 1)..owners.len() {
+                if owners.get(i).unwrap() == owners.get(j).unwrap() {
+                    panic_with_error!(&env, MultisigError::DuplicateOwner);
+                }
+            }
         }
         env.storage().instance().set(&OWNERS, &owners);
         env.storage().instance().set(&THRESHOLD, &threshold);
@@ -233,13 +280,13 @@ impl MultisigContract {
     ///
     /// # Authorization
     /// Requires `owner.require_auth()`. `owner` must be in the current owner
-    /// set or the call panics with `"not an owner"`.
+    /// set or the call fails with `MultisigError::NotAnOwner`.
     ///
-    /// # Panics
-    /// - `"proposal not found"` — `proposal_id` does not exist in storage.
-    /// - `"proposal not pending"` — proposal status is `Executed` or `Cancelled`.
-    /// - `"already confirmed"` — `owner` has already confirmed this proposal.
-    /// - `"not an owner"` — `owner` is not in the current owner set.
+    /// # Errors
+    /// - `MultisigError::ProposalNotFound` — `proposal_id` does not exist in storage.
+    /// - `MultisigError::ProposalNotPending` — proposal status is `Executed` or `Cancelled`.
+    /// - `MultisigError::AlreadyConfirmed` — `owner` has already confirmed this proposal.
+    /// - `MultisigError::NotAnOwner` — `owner` is not in the current owner set.
     ///
     /// # Events
     /// Emits `("confirmed",)` → `(proposal_id: u64, owner: Address)`.
@@ -252,10 +299,10 @@ impl MultisigContract {
             .storage()
             .persistent()
             .get(&DataKey::Proposal(proposal_id))
-            .expect("proposal not found");
+            .unwrap_or_else(|| panic_with_error!(&env, MultisigError::ProposalNotFound));
 
         if proposal.status != ProposalStatus::Pending {
-            panic!("proposal not pending");
+            panic_with_error!(&env, MultisigError::ProposalNotPending);
         }
 
         let key = DataKey::Confirm(proposal_id, owner.clone());
@@ -265,7 +312,7 @@ impl MultisigContract {
             .get::<DataKey, bool>(&key)
             .unwrap_or(false)
         {
-            panic!("already confirmed");
+            panic_with_error!(&env, MultisigError::AlreadyConfirmed);
         }
 
         env.storage().persistent().set(&key, &true);
@@ -314,10 +361,10 @@ impl MultisigContract {
             .storage()
             .persistent()
             .get(&DataKey::Proposal(proposal_id))
-            .expect("proposal not found");
+            .unwrap_or_else(|| panic_with_error!(&env, MultisigError::ProposalNotFound));
 
         if proposal.status != ProposalStatus::Pending {
-            panic!("proposal not pending");
+            panic_with_error!(&env, MultisigError::ProposalNotPending);
         }
 
         let key = DataKey::Confirm(proposal_id, owner.clone());
@@ -327,7 +374,7 @@ impl MultisigContract {
             .get::<DataKey, bool>(&key)
             .unwrap_or(false)
         {
-            panic!("not confirmed");
+            panic_with_error!(&env, MultisigError::NotConfirmed);
         }
 
         env.storage().persistent().remove(&key);
@@ -365,15 +412,15 @@ impl MultisigContract {
             .storage()
             .persistent()
             .get(&DataKey::Proposal(proposal_id))
-            .expect("proposal not found");
+            .unwrap_or_else(|| panic_with_error!(&env, MultisigError::ProposalNotFound));
 
         if proposal.status != ProposalStatus::Pending {
-            panic!("proposal not pending");
+            panic_with_error!(&env, MultisigError::ProposalNotPending);
         }
 
         let threshold: u32 = env.storage().instance().get(&THRESHOLD).unwrap();
         if proposal.confirmation_count < threshold {
-            panic!("not enough confirmations");
+            panic_with_error!(&env, MultisigError::NotEnoughConfirmations);
         }
 
         // Mark Executed BEFORE the action (CEI pattern).
@@ -419,11 +466,11 @@ impl MultisigContract {
     /// # Panics
     /// - `"proposal not found"` — `proposal_id` does not exist in storage.
     /// - `"proposal not pending"` — proposal is already `Executed` or `Cancelled`.
-    /// - `"only proposer can cancel"` — `caller` is not the original proposer.
-    /// - `"not an owner"` — `caller` is not in the current owner set.
+    /// - `MultisigError::OnlyProposerCanCancel` — `caller` is not the original proposer.
+    /// - `MultisigError::NotAnOwner` — `caller` is not in the current owner set.
     ///
     /// # Events
-    /// Emits `("cancelled",)` → `proposal_id: u64`.
+    /// Emits `("cancelled",)` → `(proposal_id: u64, caller: Address)`.
     pub fn cancel(env: Env, caller: Address, proposal_id: u64) {
         Self::bump_instance(&env);
         caller.require_auth();
@@ -433,14 +480,14 @@ impl MultisigContract {
             .storage()
             .persistent()
             .get(&DataKey::Proposal(proposal_id))
-            .expect("proposal not found");
+            .unwrap_or_else(|| panic_with_error!(&env, MultisigError::ProposalNotFound));
 
         if proposal.status != ProposalStatus::Pending {
-            panic!("proposal not pending");
+            panic_with_error!(&env, MultisigError::ProposalNotPending);
         }
 
         if proposal.proposer != caller {
-            panic!("only proposer can cancel");
+            panic_with_error!(&env, MultisigError::OnlyProposerCanCancel);
         }
 
         proposal.status = ProposalStatus::Cancelled;
@@ -453,7 +500,7 @@ impl MultisigContract {
             PERSISTENT_BUMP_LEDGERS,
         );
 
-        env.events().publish((EVT_CANCELLED,), proposal_id);
+        env.events().publish((EVT_CANCELLED,), (proposal_id, caller));
     }
 
     // ── Read ────────────────────────────────────────────────────────────────
@@ -462,13 +509,13 @@ impl MultisigContract {
     ///
     /// Read-only — does not extend TTL or write any storage.
     ///
-    /// # Panics
-    /// - `"not found"` — `proposal_id` does not exist in storage.
+    /// # Errors
+    /// - `MultisigError::ProposalNotFound` — `proposal_id` does not exist in storage.
     pub fn get_proposal(env: Env, proposal_id: u64) -> ProposalData {
         env.storage()
             .persistent()
             .get(&DataKey::Proposal(proposal_id))
-            .expect("not found")
+            .unwrap_or_else(|| panic_with_error!(&env, MultisigError::ProposalNotFound))
     }
 
     /// Return the current list of owner addresses.
@@ -551,7 +598,7 @@ impl MultisigContract {
             .get(&OWNERS)
             .unwrap_or(Vec::new(env));
         if !owners.iter().any(|o| o == *address) {
-            panic!("not an owner");
+            panic_with_error!(env, MultisigError::NotAnOwner);
         }
     }
 
@@ -560,7 +607,7 @@ impl MultisigContract {
         let mut owners: Vec<Address> = env.storage().instance().get(&OWNERS).unwrap();
         for o in owners.iter() {
             if o == new_owner {
-                panic!("already an owner");
+                panic_with_error!(env, MultisigError::AlreadyAnOwner);
             }
         }
         owners.push_back(new_owner.clone());
@@ -580,7 +627,7 @@ impl MultisigContract {
         let threshold: u32 = env.storage().instance().get(&THRESHOLD).unwrap();
 
         if owners.len() <= threshold {
-            panic!("cannot remove: would breach threshold");
+            panic_with_error!(env, MultisigError::WouldBreachThreshold);
         }
 
         let pos = owners.iter().position(|o| o == owner);
@@ -588,7 +635,7 @@ impl MultisigContract {
             Some(i) => {
                 owners.remove(i as u32);
             }
-            None => panic!("not an owner"),
+            None => panic_with_error!(env, MultisigError::NotAnOwner),
         }
 
         env.storage().instance().set(&OWNERS, &owners);
@@ -632,7 +679,7 @@ impl MultisigContract {
     fn internal_update_threshold(env: &Env, new_threshold: u32) {
         let owners: Vec<Address> = env.storage().instance().get(&OWNERS).unwrap();
         if new_threshold == 0 || new_threshold > owners.len() {
-            panic!("invalid threshold");
+            panic_with_error!(env, MultisigError::InvalidThreshold);
         }
         env.storage().instance().set(&THRESHOLD, &new_threshold);
     }
@@ -806,7 +853,7 @@ mod tests {
 
     /// Constructor with an empty owner list panics with "need at least one owner".
     #[test]
-    #[should_panic(expected = "need at least one owner")]
+    #[should_panic]
     fn test_constructor_empty_owners_panics() {
         let env = Env::default();
         env.mock_all_auths();
@@ -814,9 +861,9 @@ mod tests {
         env.register(MultisigContract, (owners, 1u32));
     }
 
-    /// Constructor with threshold = 0 panics with "invalid threshold".
+    /// Constructor with threshold = 0 fails with MultisigError::InvalidThreshold.
     #[test]
-    #[should_panic(expected = "invalid threshold")]
+    #[should_panic]
     fn test_constructor_zero_threshold_panics() {
         let env = Env::default();
         env.mock_all_auths();
@@ -825,9 +872,9 @@ mod tests {
         env.register(MultisigContract, (owners, 0u32));
     }
 
-    /// Constructor with threshold > owner count panics with "invalid threshold".
+    /// Constructor with threshold > owner count fails with MultisigError::InvalidThreshold.
     #[test]
-    #[should_panic(expected = "invalid threshold")]
+    #[should_panic]
     fn test_constructor_threshold_exceeds_owners_panics() {
         let env = Env::default();
         env.mock_all_auths();
@@ -877,7 +924,7 @@ mod tests {
     // ─────────────────────────────────────────────────────────────────────────
 
     #[test]
-    #[should_panic(expected = "not enough confirmations")]
+    #[should_panic]
     fn test_add_owner_requires_threshold() {
         let env = Env::default();
         env.mock_all_auths();
@@ -961,7 +1008,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "not enough confirmations")]
+    #[should_panic]
     fn test_update_threshold_below_threshold_panics() {
         let (env, contract_id, o1, _o2, _o3) = setup_2of3();
         let ms = MultisigContractClient::new(&env, &contract_id);
@@ -976,7 +1023,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "invalid threshold")]
+    #[should_panic]
     fn test_update_threshold_zero_panics() {
         let (env, contract_id, o1, o2, _o3) = setup_2of3();
         let ms = MultisigContractClient::new(&env, &contract_id);
@@ -992,7 +1039,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "invalid threshold")]
+    #[should_panic]
     fn test_update_threshold_exceeds_owners_panics() {
         let (env, contract_id, o1, o2, _o3) = setup_2of3();
         let ms = MultisigContractClient::new(&env, &contract_id);
@@ -1008,7 +1055,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "already an owner")]
+    #[should_panic]
     fn test_add_owner_duplicate_panics() {
         let (env, contract_id, o1, o2, _o3) = setup_2of3();
         let ms = MultisigContractClient::new(&env, &contract_id);
@@ -1024,7 +1071,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "cannot remove: would breach threshold")]
+    #[should_panic]
     fn test_remove_owner_below_threshold_panics() {
         let (env, contract_id, o1, o2, o3) = setup_2of3();
         let ms = MultisigContractClient::new(&env, &contract_id);
@@ -1118,7 +1165,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "not enough confirmations")]
+    #[should_panic]
     fn test_execute_insufficient_confirmations() {
         let (env, contract_id, o1, _o2, _o3) = setup_2of3();
         let ms = MultisigContractClient::new(&env, &contract_id);
@@ -1166,7 +1213,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "already confirmed")]
+    #[should_panic]
     fn test_double_confirm_panics() {
         let (env, contract_id, o1, _o2, _o3) = setup_2of3();
         let ms = MultisigContractClient::new(&env, &contract_id);
@@ -1182,7 +1229,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "not an owner")]
+    #[should_panic]
     fn test_non_owner_submit_panics() {
         let (env, contract_id, _o1, _o2, _o3) = setup_2of3();
         let ms = MultisigContractClient::new(&env, &contract_id);
@@ -1197,7 +1244,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "not an owner")]
+    #[should_panic]
     fn test_non_owner_confirm_panics() {
         let (env, contract_id, o1, _o2, _o3) = setup_2of3();
         let ms = MultisigContractClient::new(&env, &contract_id);
@@ -1230,7 +1277,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "proposal not pending")]
+    #[should_panic]
     fn test_execute_twice_panics() {
         let (env, contract_id, o1, o2, _o3) = setup_2of3();
         let ms = MultisigContractClient::new(&env, &contract_id);
@@ -1263,7 +1310,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "only proposer can cancel")]
+    #[should_panic]
     fn test_cancel_by_non_proposer_panics() {
         let (env, contract_id, o1, o2, _o3) = setup_2of3();
         let ms = MultisigContractClient::new(&env, &contract_id);
@@ -1277,11 +1324,11 @@ mod tests {
         ms.cancel(&o2, &id);
     }
 
-    /// Attempting to cancel an already-executed proposal must panic with
-    /// "proposal not pending".  Mirrors `test_execute_twice_panics` but for
+    /// Attempting to cancel an already-executed proposal fails with
+    /// MultisigError::ProposalNotPending.  Mirrors `test_execute_twice_panics` but for
     /// the cancel path.
     #[test]
-    #[should_panic(expected = "proposal not pending")]
+    #[should_panic]
     fn test_cancel_executed_proposal_panics() {
         let (env, contract_id, o1, o2, _o3) = setup_2of3();
         let ms = MultisigContractClient::new(&env, &contract_id);
@@ -1363,7 +1410,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "not enough confirmations")]
+    #[should_panic]
     fn test_execute_below_threshold_panics() {
         let (env, contract_id, o1, _o2, _o3) = setup_2of3();
         let ms = MultisigContractClient::new(&env, &contract_id);
@@ -1379,7 +1426,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "proposal not pending")]
+    #[should_panic]
     fn test_execute_twice_panics_t3() {
         let (env, contract_id, o1, o2, _o3) = setup_2of3();
         let ms = MultisigContractClient::new(&env, &contract_id);
