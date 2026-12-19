@@ -94,7 +94,7 @@ soroban-vesting-platform/
 │   └── css/styles.css
 ├── scripts/
 │   ├── deploy.sh       # Deploy a single contract
-│   ├── fund.sh         # Fund via Friendbot
+│   ├── fund.sh         # Fund one or more accounts via Friendbot
 │   ├── invoke.sh       # Invoke a contract function
 │   └── demo-testnet.sh # End-to-end testnet lifecycle demo
 ├── docs/
