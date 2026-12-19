@@ -1451,6 +1451,22 @@ mod tests {
         );
     }
 
+    /// pause() bumps instance TTL above INSTANCE_BUMP_THRESHOLD.
+    #[test]
+    fn test_ttl_instance_bumped_on_pause() {
+        use soroban_sdk::testutils::storage::Instance as _;
+        let (env, vesting_id, _admin, _beneficiary, _funder) = setup();
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+
+        vesting.pause();
+
+        let ttl = env.as_contract(&vesting_id, || env.storage().instance().get_ttl());
+        assert!(
+            ttl > INSTANCE_BUMP_THRESHOLD,
+            "instance TTL {ttl} after pause() should exceed INSTANCE_BUMP_THRESHOLD {INSTANCE_BUMP_THRESHOLD}"
+        );
+    }
+
     // ── basic create + claim ─────────────────────────────────────────────────
 
     /// extend_ttl() bumps the instance TTL above INSTANCE_BUMP_THRESHOLD
