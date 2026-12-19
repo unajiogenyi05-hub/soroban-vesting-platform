@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Makefile: `fmt-fix` target (#355). Runs `cargo fmt --all` in write mode so
+  contributors can fix Rust formatting with one command; the existing `fmt`
+  target is now an alias for `fmt-fix`, while `fmt-check` remains the
+  read-only gate used by CI (`make lint` / `make ci-check`).
 - README.md: added a `## Glossary` section defining cliff period, linear
   vesting, vesting schedule statuses (`Active`, `Completed`, `Revoked`,
   `Cancelled`), multisig threshold (N-of-M), unvested / vested / claimable

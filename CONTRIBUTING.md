@@ -46,7 +46,10 @@ make test-coverage
 cargo clippy --all --target wasm32v1-none -- -D warnings
 
 # Format
-cargo fmt --all
+cargo fmt --all          # or: make fmt-fix
+
+# Check formatting without rewriting files
+cargo fmt --all -- --check   # or: make fmt-check
 
 # Scan dependencies for known CVEs (RustSec advisory database)
 cargo audit
