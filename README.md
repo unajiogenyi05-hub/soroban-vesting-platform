@@ -98,6 +98,7 @@ soroban-vesting-platform/
 │   ├── invoke.sh       # Invoke a contract function
 │   └── demo-testnet.sh # End-to-end testnet lifecycle demo
 ├── docs/
+│   ├── api.md            # REST endpoint reference
 │   ├── architecture.md
 │   └── testnet-demo.md   # Manual walkthrough
 ├── .github/workflows/ci.yml
@@ -397,6 +398,9 @@ stellar contract build
 ---
 
 ## Backend API — live data note
+
+The complete endpoint request/response shapes, status codes, and curl examples
+are documented in [docs/api.md](docs/api.md).
 
 The backend routes are pre-wired. For live on-chain data, set these in `.env`
 after deploying the contracts (Testnet IDs are listed in

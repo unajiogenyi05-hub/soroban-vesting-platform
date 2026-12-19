@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — 2026-10-17
+
+- docs/api.md: complete REST API reference (#324). Documents all 28 backend
+  endpoints across the health, vesting, token, and multisig routers, including
+  request parameters and bodies, success and error response shapes, HTTP status
+  codes, contract ID resolution rules, rate limiting, and one runnable curl
+  example per endpoint. README links to the reference from its backend API
+  section and repository layout.
+
 ### Added — 2026-10-16
 
 - contracts/vesting/README.md: "Rounding behavior" section (#96). Documents
