@@ -113,8 +113,13 @@ The workspace pins a single version of `soroban-sdk` in the root
 
 ```toml
 [workspace.dependencies]
-soroban-sdk = "27.0.6"
+soroban-sdk = "30.0.0"
 ```
+
+For the full, command-by-command walkthrough — version selection, lockfile
+refresh, breaking-change triage, WASM-hash and redeployment consequences —
+see [docs/soroban-sdk-upgrade.md](soroban-sdk-upgrade.md). The five steps
+below are the short version.
 
 When a new SDK version is released, follow these five steps.
 
@@ -136,10 +141,10 @@ Edit the workspace root `Cargo.toml` and change the version pin:
 
 ```toml
 [workspace.dependencies]
-soroban-sdk = "28.0.0"   # ← new version
+soroban-sdk = "31.0.0"   # ← new version
 ```
 
-All three contracts (`token`, `vesting`, `multisig`) share this single pin via
+The `token`, `vesting`, and `multisig` contracts share this single pin via
 `soroban-sdk = { workspace = true }`, so one edit covers the entire workspace.
 
 ### Step 3 — Rebuild and retest
