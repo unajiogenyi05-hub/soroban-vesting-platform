@@ -22,7 +22,8 @@
 #![allow(deprecated)]
 
 use soroban_sdk::{
-    contract, contractimpl, contracttype, symbol_short, Address, Env, String, Symbol,
+    contract, contractimpl, contracterror, contracttype, panic_with_error, symbol_short, Address,
+    Env, String, Symbol,
 };
 
 // ─── Storage keys ─────────────────────────────────────────────────────────────
@@ -47,6 +48,20 @@ pub const INSTANCE_BUMP_THRESHOLD: u32 = 518_400;
 /// Persistent entries use the same window.
 pub const PERSISTENT_BUMP_LEDGERS: u32 = 3_110_400;
 pub const PERSISTENT_BUMP_THRESHOLD: u32 = 518_400;
+
+// ─── Error type ───────────────────────────────────────────────────────────────
+
+/// Typed error codes for the token contract.
+///
+/// Using `#[contracterror]` maps each variant to a stable `u32` code that
+/// Soroban clients can match on without string parsing.
+#[contracterror]
+#[derive(Copy, Clone, Debug, PartialEq)]
+#[repr(u32)]
+pub enum TokenError {
+    /// The contract has not been initialised (ADMIN key not set).
+    NotInitialized = 9,
+}
 
 #[contracttype]
 pub enum DataKey {
@@ -219,14 +234,14 @@ impl TokenContract {
         env.storage()
             .instance()
             .get(&NAME)
-            .expect("not initialized")
+            .unwrap_or_else(|| panic_with_error!(&env, TokenError::NotInitialized))
     }
 
     pub fn symbol(env: Env) -> String {
         env.storage()
             .instance()
             .get(&SYMBOL_KEY)
-            .expect("not initialized")
+            .unwrap_or_else(|| panic_with_error!(&env, TokenError::NotInitialized))
     }
 
     pub fn decimals(env: Env) -> u32 {
@@ -253,10 +268,7 @@ impl TokenContract {
     }
 
     pub fn admin(env: Env) -> Address {
-        env.storage()
-            .instance()
-            .get(&ADMIN)
-            .expect("not initialized")
+        Self::get_admin_address(&env)
     }
 
     /// Extend the contract instance TTL to `INSTANCE_BUMP_LEDGERS`.
@@ -281,12 +293,17 @@ impl TokenContract {
     }
 
     fn require_admin(env: &Env) {
-        let admin: Address = env
-            .storage()
+        let admin = Self::get_admin_address(env);
+        admin.require_auth();
+    }
+
+    /// Load the admin address, panicking with the typed `TokenError::NotInitialized`
+    /// if the ADMIN key has not been set (i.e., the contract was never constructed).
+    fn get_admin_address(env: &Env) -> Address {
+        env.storage()
             .instance()
             .get(&ADMIN)
-            .expect("not initialized");
-        admin.require_auth();
+            .unwrap_or_else(|| panic_with_error!(env, TokenError::NotInitialized))
     }
 
     fn require_not_paused(env: &Env) {
