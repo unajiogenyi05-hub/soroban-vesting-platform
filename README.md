@@ -94,10 +94,11 @@ soroban-vesting-platform/
 │   └── css/styles.css
 ├── scripts/
 │   ├── deploy.sh       # Deploy a single contract
-│   ├── fund.sh         # Fund via Friendbot
+│   ├── fund.sh         # Fund one or more accounts via Friendbot
 │   ├── invoke.sh       # Invoke a contract function
 │   └── demo-testnet.sh # End-to-end testnet lifecycle demo
 ├── docs/
+│   ├── api.md            # REST endpoint reference
 │   ├── architecture.md
 │   ├── events.md         # Every contract event: topics, data, emitter
 │   ├── faq.md            # Common integration questions answered
@@ -221,6 +222,20 @@ that walks through:
 
 ---
 
+## DAO integration guide
+
+See [docs/integration-guide.md](docs/integration-guide.md) for the
+step-by-step DAO and treasury integration design, including:
+
+1. Deploying with a multisig as vesting admin
+2. Choosing an N-of-M owner threshold
+3. Creating schedules through governance proposals
+4. Polling `get_claimable` and maintaining contract TTL
+5. Revoking schedules through admin governance
+6. Migrating vesting admin authority safely
+
+---
+
 ## Events
 
 See [docs/events.md](docs/events.md) for every event the contracts publish,
@@ -268,6 +283,54 @@ create_schedule(params)
 
 ---
 
+## Vesting Math
+
+### Formula
+
+The contract computes how many tokens have vested at any point in time with:
+
+```
+vested(now) =
+  0                               if now < start_time + cliff_duration
+  total_amount                    if elapsed >= total_duration
+  elapsed * total_amount / total_duration   otherwise
+```
+
+where `elapsed = now - start_time`. The division is **integer (floor) division**,
+so the result is always rounded down to the nearest whole token unit (stroop).
+
+### Worked example
+
+Schedule: `total_amount = 10`, `total_duration = 3 s`, no cliff.
+
+| elapsed (s) | Exact pro-rata | `vested_amount` (integer) | Dust held |
+|-------------|---------------|--------------------------|-----------|
+| 0 | 0.00 | 0 | 0 |
+| 1 | 3.33 | 3 | 0.33 |
+| 2 | 6.66 | 6 | 0.66 |
+| 3 | 10.00 | 10 *(returns `total_amount`)* | 0 |
+
+Claims at t=1 and t=2 each return 3 tokens. The final claim at t=3 returns
+4 tokens — the extra token is the accumulated rounding dust from the two
+earlier claims. No tokens are permanently stuck: `claim()` marks the schedule
+`Completed` when `claimed_amount >= total_amount`, draining any remainder.
+
+### Behavioral implication
+
+- **Dust accumulates in the contract** until `elapsed >= total_duration`, at
+  which point `vested_amount` returns `total_amount` exactly.
+- **The last `claim()` call is always larger than or equal to previous calls**
+  when rounding dust has accumulated, because it receives whatever tokens
+  remain rather than another floor-divided slice.
+- Poll `get_claimable()` before calling `claim()` to know the exact amount
+  transferable at the current ledger timestamp — do not rely on a fixed
+  per-second growth rate.
+
+See [contracts/vesting/README.md](contracts/vesting/README.md#rounding-behavior)
+for a fuller worked example with a 99-token / 100-second schedule.
+
+---
+
 ## Contract API reference
 
 ### Token
@@ -276,7 +339,7 @@ create_schedule(params)
 |----------|------|-------------|
 | `__constructor(admin, name, symbol, decimals, initial_supply)` | — | Called once at deploy time; sets metadata and mints initial supply |
 | `mint(to, amount)` | admin | Mint new tokens |
-| `burn(from, amount)` | from | Burn own tokens |
+| `burn(from, amount)` | from | Burn own tokens — no allowance is required or consumed (unlike `transfer_from`) |
 | `transfer(from, to, amount)` | from | Transfer |
 | `transfer_from(spender, from, to, amount)` | spender | Transfer via allowance |
 | `approve(owner, spender, amount)` | owner | Set allowance |
@@ -493,6 +556,9 @@ you can explore the API shape before the backend is running.
 
 ### Live data note
 
+The complete endpoint request/response shapes, status codes, and curl examples
+are documented in [docs/api.md](docs/api.md).
+
 The backend routes are pre-wired. For live on-chain data, set these in `.env`
 after deploying the contracts (Testnet IDs are listed in
 [Deploy to Testnet](#deploy-to-testnet) above):
@@ -502,10 +568,34 @@ VESTING_CONTRACT_ID=<deployed vesting contract ID>
 TOKEN_CONTRACT_ID=<deployed token contract ID>
 MULTISIG_CONTRACT_ID=<deployed multisig contract ID>
 SOURCE_SECRET_KEY=<Stellar secret key for transaction signing>
+STELLAR_RPC_URL=<optional custom Soroban RPC endpoint>
 ```
+
+`STELLAR_RPC_URL` is optional: the backend falls back to
+`https://soroban-testnet.stellar.org` when it is unset (see
+`.env.example`).
 
 Without these values the API returns documented stub responses so the frontend
 can be developed independently of a live deployment.
+
+### Backend configuration reference
+
+Every variable defined in [`.env.example`](.env.example) is listed below along with its type, runtime default, and effect across `backend/src/index.js`, `backend/src/logger.js`, `backend/src/routes/*`, and `backend/src/services/stellar.js`.
+
+| Variable | Type | Default | Effect |
+|---|---|---|---|
+| `STELLAR_NETWORK` | string (`testnet` \| `mainnet` \| `futurenet`) | `"testnet"` | Selects the Soroban network passphrase in `backend/src/services/stellar.js` (`Networks.PUBLIC` when `"mainnet"`, otherwise `Networks.TESTNET`) and sets the `network` field returned by `GET /api/health`. |
+| `STELLAR_RPC_URL` | string (URL) | `"https://soroban-testnet.stellar.org"` | Configures the Soroban JSON-RPC endpoint used by `backend/src/services/stellar.js` (`getServer()`); automatically permits unencrypted HTTP when set to an `http://` URL. |
+| `STELLAR_NETWORK_PASSPHRASE` | string | `"Test SDF Network ; September 2015"` | Declared in `.env.example` for CLI/deployment tooling context; note that `backend/src/services/stellar.js` derives `NETWORK_PASSPHRASE` at runtime from `STELLAR_NETWORK`. |
+| `ADMIN_SECRET_KEY` | string (Stellar `S…` key) | `""` (`your_secret_key_here` in `.env.example`) | Admin signing key used by deployment scripts (`make deploy-testnet`); not read by the Express API server. |
+| `ADMIN_PUBLIC_KEY` | string (Stellar `G…` address) | `""` (`your_public_key_here` in `.env.example`) | Admin public key used by deployment scripts (`make deploy-testnet`); not read by the Express API server. |
+| `TOKEN_CONTRACT_ID` | string (Soroban `C…` ID) | `""` | Enables live Soroban token contract queries in `backend/src/routes/token.js` and sets `contracts.token` in `GET /api/health/ready`; falls back to documented stub responses when unset. |
+| `VESTING_CONTRACT_ID` | string (Soroban `C…` ID) | `""` | Enables live Soroban vesting contract queries in `backend/src/routes/vesting.js` and sets `contracts.vesting` in `GET /api/health/ready`; falls back to documented stub responses when unset. |
+| `MULTISIG_CONTRACT_ID` | string (Soroban `C…` ID) | `""` | Enables live Soroban multisig contract queries in `backend/src/routes/multisig.js` and sets `contracts.multisig` in `GET /api/health/ready`; falls back to documented stub responses when unset. |
+| `SOURCE_SECRET_KEY` | string (Stellar `S…` key) | `""` | Signing/simulation source key read by `backend/src/routes/token.js` and `backend/src/routes/vesting.js` when simulating live contract reads; routes return stub data when omitted. |
+| `PORT` | number \| string | `3001` | HTTP port bound by the Express server in `backend/src/index.js`. |
+| `CORS_ORIGIN` | string | `"*"` in runtime (`http://localhost:3000` in `.env.example`) | Configures the allowed `origin` passed to `cors()` in `backend/src/index.js` for browser requests. |
+| `LOG_LEVEL` | string (`error` \| `warn` \| `info` \| `debug`) | `"info"` | Sets the minimum severity threshold on the Winston console logger in `backend/src/logger.js`. |
 
 Full endpoint reference — request bodies, query params, response shapes, and
 error codes for every route — is in [docs/api.md](docs/api.md).
@@ -537,6 +627,51 @@ compliance summary, and attack surface analysis see
 
 For the contract upgrade and state migration guide see
 [docs/upgrade-path.md](docs/upgrade-path.md).
+
+---
+
+## Glossary
+
+- **Cliff period** — An initial waiting window (`cliff_duration` after
+  `start_time`) during which zero tokens unlock or can be claimed. Once the
+  cliff expires, the proportion accrued since `start_time` unlocks immediately
+  and the remainder vests linearly over `total_duration`.
+- **Linear vesting** — A continuous release schedule where tokens unlock in
+  proportion to elapsed time (`elapsed * total_amount / total_duration`, using
+  integer floor division) from `start_time` until `start_time + total_duration`.
+  Any fractional rounding remainder ("dust") stays locked until
+  `total_duration` elapses, when 100% of `total_amount` unlocks.
+- **Vesting schedule** — An on-chain record locking `total_amount` of a
+  SEP-0041 token for a beneficiary under fixed `start_time`, `cliff_duration`,
+  and `total_duration` parameters. Each schedule tracks a `ScheduleStatus`:
+  `Active` (in progress), `Completed` (fully claimed), `Revoked` (terminated
+  early by the admin after `start_time`, paying vested-unclaimed tokens to the
+  beneficiary and returning unvested tokens), or `Cancelled` (aborted by the
+  admin before `start_time` with a full refund).
+- **Multisig threshold (N-of-M)** — The minimum number of owner confirmations
+  (`N`, `threshold`) out of the total registered multisig owners (`M`,
+  `owners`) required before a governance proposal can be executed via
+  `execute()`. Configuring an N-of-M multisig as the vesting or token admin
+  prevents any single key from creating schedules, minting tokens, or revoking
+  grants unilaterally.
+- **Unvested / vested / claimable** — At any ledger timestamp, **vested** is
+  the cumulative token amount unlocked so far (including amounts already
+  withdrawn), **claimable** is the unlocked balance not yet withdrawn
+  (`vested - claimed_amount`) that the beneficiary can collect via `claim()`,
+  and **unvested** is the still-locked remainder (`total_amount - vested`)
+  returned to the admin-specified recipient on `revoke()`.
+- **TTL (time-to-live)** — In Soroban, the number of ledgers (~5 seconds each)
+  a contract instance or persistent storage entry remains live before being
+  archived into cold state. These contracts bump TTL to ~180 days (`3,110,400`
+  ledgers) whenever remaining life drops below ~30 days (`518,400` ledgers) and
+  expose a permissionless `extend_ttl()` keep-alive entry point (see
+  [docs/ttl.md](docs/ttl.md)).
+- **CEI pattern (Checks-Effects-Interactions)** — A smart-contract safety
+  ordering that validates preconditions and authorization first (*checks*),
+  persists updated storage state second (*effects*), and performs external
+  token transfers last (*interactions*). Applying CEI in `claim()`, `revoke()`,
+  and `cancel_schedule()` prevents inconsistent state across cross-contract
+  calls (see [docs/security-model.md](docs/security-model.md)).
 
 ---
 
