@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- contracts/vesting/src/lib.rs: restored the missing `CliffAlreadyReached = 12`
+  variant to `VestingError`, fixing the compile error `E0599: no variant named
+  CliffAlreadyReached` that blocked the vesting crate and all CI contract
+  checks (#497).
+- contracts/vesting/src/lib.rs: replaced `panic!("schedule is not active")` in
+  `claim` with `panic_with_error!(&env, VestingError::ScheduleNotActive)` so
+  clients receive the typed error code 7 instead of a raw string panic (#497).
+- contracts/vesting/src/lib.rs: removed duplicate `cancel_schedule` function
+  definition and added the missing `EVT_CANCELLED` symbol constant, fixing
+  `E0428` (redefined item) and `E0425` (EVT_CANCELLED not in scope) compile
+  errors (#497).
+- contracts/vesting/src/lib.rs: removed duplicate `cancel_schedule` and
+  `total_claimable_for_beneficiary` test sections that caused `E0428` (name
+  defined multiple times) test-binary compile failures (#497).
+- contracts/vesting/src/lib.rs: fixed `batch_revoke` iterator dereference
+  (`*id` on a `u64`), `Vec` indexing (`page[n]` → `.get(n).unwrap()`),
+  `std::vec::Vec` → `soroban_sdk::Vec` in tests, and named format arguments
+  in `prop_assert_eq!` to match `no_std` constraints (#497).
+- contracts/token/src/lib.rs: replaced broken `get_admin_address` stub (which
+  referenced an undefined `admin` variable) with a correct `require_admin`
+  function that loads the admin and calls `require_auth()`, restoring the token
+  crate compile (#497).
+- contracts/token/src/lib.rs: replaced `env.events().all().len()` with
+  `env.events().all().events().len()` in `test_transfer_admin_emits_exactly_admxfer_event`,
+  since `ContractEvents` has no `.len()` method (#497).
+- contracts/multisig/src/lib.rs: replaced `std::vec::Vec` with
+  `soroban_sdk::Vec` in the property test and fixed named format args in
+  `prop_assert_eq!` to compile under `no_std` (#497).
+- contracts/vesting/README.md: added error table rows for code 11
+  (`ScheduleNotStarted`, `cancel_schedule`) and code 12 (`CliffAlreadyReached`,
+  `update_beneficiary`); corrected `transfer_beneficiary` panic documentation
+  from bare strings to typed `VestingError` codes (#497).
+- docs/error-reference.md: created cross-reference listing all 12 vesting error
+  codes with their triggering functions and example client matching code (#497).
+
 ### Added
 - scripts/deploy-multisig.sh: standalone script to deploy the multisig
   contract to any Stellar network with configurable `OWNERS` (JSON array),

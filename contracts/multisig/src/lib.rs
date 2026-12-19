@@ -2033,11 +2033,11 @@ mod prop_tests {
 
             // Build owner list.
             let mut owners: Vec<Address> = Vec::new(&env);
-            let mut owner_vec: std::vec::Vec<Address> = std::vec::Vec::new();
+            let mut owner_vec: Vec<Address> = Vec::new(&env);
             for _ in 0..n_owners {
                 let o = Address::generate(&env);
                 owners.push_back(o.clone());
-                owner_vec.push(o);
+                owner_vec.push_back(o);
             }
 
             // threshold = 1 so we can confirm without immediately being forced
@@ -2046,7 +2046,7 @@ mod prop_tests {
             let ms = MultisigContractClient::new(&env, &contract_id);
 
             // Submit a proposal from the first owner.
-            let proposer = owner_vec[0].clone();
+            let proposer = owner_vec.get(0).unwrap();
             let proposal_id = ms.submit(
                 &proposer,
                 &ProposalAction::AddOwner(Address::generate(&env)),
@@ -2055,9 +2055,10 @@ mod prop_tests {
 
             // Confirm with the subset selected by confirm_mask.
             let mut expected_count: u32 = 0;
-            for (i, owner) in owner_vec.iter().enumerate() {
-                if i < n_owners && (confirm_mask >> i) & 1 == 1 {
-                    ms.confirm(owner, &proposal_id);
+            for i in 0..n_owners {
+                if (confirm_mask >> i) & 1 == 1 {
+                    let owner = owner_vec.get(i as u32).unwrap();
+                    ms.confirm(&owner, &proposal_id);
                     expected_count += 1;
                 }
             }
@@ -2068,7 +2069,8 @@ mod prop_tests {
             // Invariant: count matches how many owners confirmed.
             prop_assert_eq!(
                 actual_count, expected_count,
-                "confirmation_count={actual_count} != expected={expected_count}"
+                "confirmation_count={} != expected={}",
+                actual_count, expected_count
             );
             // Invariant: count never exceeds owner count.
             prop_assert!(

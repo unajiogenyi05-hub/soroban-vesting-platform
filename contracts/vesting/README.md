@@ -190,9 +190,9 @@ The schedule must be `Active`. The contract must not be paused.
 Authorization: current beneficiary of the schedule.
 
 **Panics:**
-- `"schedule not found"` — schedule ID does not exist
-- `"schedule is not active"` — schedule is Revoked or Completed
-- `"contract is paused"` — contract is paused
+- `VestingError::ScheduleNotFound` (6) — schedule ID does not exist
+- `VestingError::ScheduleNotActive` (7) — schedule is Revoked or Completed
+- `VestingError::ContractIsPaused` (9) — contract is paused
 
 **Events:** `("benXfer",)` → `(schedule_id: u64, old_beneficiary: Address, new_beneficiary: Address)`
 
@@ -377,10 +377,12 @@ calls map to one of the codes below.
 | 4 | `StartPlusCliffOverflow` | `create_schedule` / `batch_create_schedule` — `start_time + cliff_duration` overflows `u64` |
 | 5 | `StartPlusDurationOverflow` | `create_schedule` / `batch_create_schedule` — `start_time + total_duration` overflows `u64` |
 | 6 | `ScheduleNotFound` | Any function that loads a schedule by ID — ID does not exist |
-| 7 | `ScheduleNotActive` | `claim`, `revoke` — schedule status is not `Active` |
+| 7 | `ScheduleNotActive` | `claim`, `revoke`, `update_beneficiary` — schedule status is not `Active` |
 | 8 | `NothingToClaim` | `claim` — vested amount equals already-claimed amount |
 | 9 | `ContractIsPaused` | `create_schedule`, `batch_create_schedule`, `claim` — contract is paused |
 | 10 | `BatchEmpty` | `batch_create_schedule` — empty `params` vector |
+| 11 | `ScheduleNotStarted` | `cancel_schedule` — `now >= start_time` (schedule has already started; use `revoke` instead) |
+| 12 | `CliffAlreadyReached` | `update_beneficiary` — cliff timestamp (`start_time + cliff_duration`) has already been passed |
 
 ---
 

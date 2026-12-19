@@ -511,8 +511,9 @@ impl TokenContract {
             .extend_ttl(INSTANCE_BUMP_THRESHOLD, INSTANCE_BUMP_LEDGERS);
     }
 
-    fn get_admin_address(env: &Env) -> Address {
-        env.storage()
+    fn require_admin(env: &Env) {
+        let admin: Address = env
+            .storage()
             .instance()
             .get(&ADMIN)
             .unwrap_or_else(|| panic_with_error!(env, TokenError::NotInitialized));
@@ -989,7 +990,7 @@ mod tests {
         // Exactly one event must be emitted — the admXfer event.
         // No extra events (e.g. from a future refactor) are allowed.
         assert_eq!(
-            env.events().all().len(),
+            env.events().all().events().len(),
             1,
             "transfer_admin must emit exactly one event (admXfer)"
         );
