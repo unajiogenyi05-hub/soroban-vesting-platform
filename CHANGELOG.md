@@ -12,7 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Cancelled`), multisig threshold (N-of-M), unvested / vested / claimable
   balances, Soroban storage TTL, and the CEI pattern (#255).
 ### Changed
-- Makefile: expanded `make ci-check` (#321) to run the full local contract and backend sequence — Rust format and Clippy checks, locked contract tests, `stellar contract build`, then backend dependency installation, lint, and tests through `backend-ci-check`. Documented the seven-step workflow and prerequisites in CONTRIBUTING.md.
+- contracts/vesting/src/lib.rs: extracted `validate_schedule_params()` helper
+  (#322). The five schedule-creation parameter checks now live in one private
+  function called before any token transfer by the creation path shared by
+  `create_schedule` and `batch_create_schedule`. Behavior and typed error
+  variants are unchanged.
 - contracts/multisig/src/lib.rs: added `///` API documentation to every public
   function, including parameters, authorization requirements, panics, and
   return values. The `execute()` documentation now explicitly describes its
@@ -984,6 +988,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - backend/src/services/stellar.js: `buildUnsignedTransaction({ contractId, method, args, sourcePublicKey })` (#506). Loads the account via the public key, builds the contract call operation, runs a preflight simulation to obtain Soroban data for fee estimation, attaches that data with `SorobanRpc.assembleTransaction`, and returns the base64 XDR of the built-but-unsigned envelope. The function never signs anything and never reads a secret key.
 
 - backend/src/routes/vesting.js: `POST /api/vesting/claim` now accepts an optional `sourceAccount` public key in the request body (#506). When `sourceAccount` is present and `VESTING_CONTRACT_ID` is set, the route calls `buildUnsignedTransaction` with `method: 'claim'` and the encoded `schedule_id` argument and returns `unsignedTransactionXdr` inside `data`. Without `sourceAccount` the response shape is unchanged so existing clients are unaffected. A simulation failure surfaces as a 500 through the central error handler. Closes #506.
+
+### Added — 2026-10-17
+
+- docs/api.md: complete REST API reference (#324). Documents all 28 backend
+  endpoints across the health, vesting, token, and multisig routers, including
+  request parameters and bodies, success and error response shapes, HTTP status
+  codes, contract ID resolution rules, rate limiting, and one runnable curl
+  example per endpoint. README links to the reference from its backend API
+  section and repository layout.
+
+### Docs — 2026-10-17
+
+- contracts/token: clarified that `burn()` does not check an allowance (#319).
+  `burn(from, amount)` only requires `from.require_auth()` — the holder burns
+  their own tokens directly, so no prior `approve()` is needed and no allowance
+  is read or decremented. This intentionally differs from ERC-20 `burnFrom`,
+  which spends an allowance. Added a `///` doc comment on `burn()` in
+  `contracts/token/src/lib.rs`, an explicit "no allowance required" note in the
+  `burn` section of `contracts/token/README.md`, matching notes in the token
+  roles table, the root README function table, and
+  `docs/security-model.md`. Behaviour is unchanged; documentation only.
 
 ### Added — 2026-10-16
 

@@ -26,8 +26,8 @@ than matching on string messages.
 | Role | Description |
 |------|-------------|
 | **admin** | Mints, burns, pauses/unpauses, transfers admin role. Set at deploy time via constructor. |
-| **holder** | Transfers their own tokens, approves spenders, burns their own tokens. |
-| **spender** | Transfers tokens on behalf of a holder up to the approved allowance. |
+| **holder** | Transfers their own tokens, approves spenders, burns their own tokens (burn requires no allowance). |
+| **spender** | Transfers tokens on behalf of a holder up to the approved allowance. Allowances are checked by `transfer_from` only — never by `burn`. |
 
 ## Functions
 
