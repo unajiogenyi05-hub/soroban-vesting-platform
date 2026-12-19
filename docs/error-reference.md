@@ -17,7 +17,7 @@ READMEs.
 | 4 | `StartPlusCliffOverflow` | `create_schedule`, `batch_create_schedule` — `start_time + cliff_duration` overflows `u64` |
 | 5 | `StartPlusDurationOverflow` | `create_schedule`, `batch_create_schedule` — `start_time + total_duration` overflows `u64` |
 | 6 | `ScheduleNotFound` | Any function that loads a schedule by ID — ID does not exist |
-| 7 | `ScheduleNotActive` | `claim`, `revoke`, `update_beneficiary` — schedule status is not `Active` |
+| 7 | `ScheduleNotActive` | `claim`, `revoke`, `transfer_beneficiary`, `update_beneficiary`, `cancel_schedule` — schedule status is not `Active` |
 | 8 | `NothingToClaim` | `claim` — vested amount equals already-claimed amount |
 | 9 | `ContractIsPaused` | `create_schedule`, `batch_create_schedule`, `claim` — contract is paused |
 | 10 | `BatchEmpty` | `batch_create_schedule` — empty `params` vector |

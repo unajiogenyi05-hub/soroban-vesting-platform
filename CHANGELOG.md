@@ -41,6 +41,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from bare strings to typed `VestingError` codes (#497).
 - docs/error-reference.md: created cross-reference listing all 12 vesting error
   codes with their triggering functions and example client matching code (#497).
+- contracts/vesting/src/lib.rs: added `update_beneficiary` cliff-gated entry
+  point that delegates to `transfer_beneficiary` after checking
+  `now < start_time + cliff_duration`; panics with `VestingError::CliffAlreadyReached`
+  (12) when the cliff has already passed. Closes the gap between the enum doc
+  comment (which referenced `update_beneficiary`) and the missing implementation
+  (#497).
+- contracts/vesting/src/lib.rs: tightened `test_claim_after_revoke_panics` and
+  `test_claim_on_completed_schedule_panics` to use `try_claim` and assert
+  `Error(Contract, #7)` directly, replacing plain `#[should_panic]` (#497).
+  Added `test_update_beneficiary_panics_after_cliff` asserting `Error(Contract,
+  #12)` when `update_beneficiary` is called at the cliff timestamp (#497).
 
 ### Added
 - scripts/deploy-multisig.sh: standalone script to deploy the multisig

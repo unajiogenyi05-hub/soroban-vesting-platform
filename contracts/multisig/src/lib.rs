@@ -1935,7 +1935,11 @@ mod tests {
         submit_n_proposals(&ms, &env, &o1, &stub_id, 5);
 
         let page = ms.get_proposals_paginated(&3u64, &3u64);
-        assert_eq!(page.len(), 2, "second page should have 2 entries (clipped at total)");
+        assert_eq!(
+            page.len(),
+            2,
+            "second page should have 2 entries (clipped at total)"
+        );
         assert_eq!(page.get(0).unwrap().id, 4u64);
         assert_eq!(page.get(1).unwrap().id, 5u64);
     }

@@ -198,6 +198,27 @@ Authorization: current beneficiary of the schedule.
 
 ---
 
+### `update_beneficiary(env, schedule_id: u64, new_beneficiary: Address)`
+
+Cliff-gated variant of `transfer_beneficiary`. Changes the beneficiary of a
+schedule, but only before the cliff timestamp (`start_time + cliff_duration`)
+has been reached. Once the cliff has passed the beneficiary cannot be changed
+via this entry point.
+
+The schedule must be `Active`. The contract must not be paused.
+
+Authorization: current beneficiary of the schedule.
+
+**Panics:**
+- `VestingError::ScheduleNotFound` (6) — schedule ID does not exist
+- `VestingError::ScheduleNotActive` (7) — schedule is Revoked or Completed
+- `VestingError::ContractIsPaused` (9) — contract is paused
+- `VestingError::CliffAlreadyReached` (12) — `now >= start_time + cliff_duration`
+
+**Events:** `("benXfer",)` → `(schedule_id: u64, old_beneficiary: Address, new_beneficiary: Address)`
+
+---
+
 ### `get_schedule(env, schedule_id: u64) -> VestingSchedule`
 
 Returns the full schedule struct. Read-only; does not extend TTL.
@@ -377,7 +398,7 @@ calls map to one of the codes below.
 | 4 | `StartPlusCliffOverflow` | `create_schedule` / `batch_create_schedule` — `start_time + cliff_duration` overflows `u64` |
 | 5 | `StartPlusDurationOverflow` | `create_schedule` / `batch_create_schedule` — `start_time + total_duration` overflows `u64` |
 | 6 | `ScheduleNotFound` | Any function that loads a schedule by ID — ID does not exist |
-| 7 | `ScheduleNotActive` | `claim`, `revoke`, `update_beneficiary` — schedule status is not `Active` |
+| 7 | `ScheduleNotActive` | `claim`, `revoke`, `transfer_beneficiary`, `update_beneficiary`, `cancel_schedule` — schedule status is not `Active` |
 | 8 | `NothingToClaim` | `claim` — vested amount equals already-claimed amount |
 | 9 | `ContractIsPaused` | `create_schedule`, `batch_create_schedule`, `claim` — contract is paused |
 | 10 | `BatchEmpty` | `batch_create_schedule` — empty `params` vector |
@@ -544,6 +565,15 @@ Each row shows the function that raises it, the stable error code (from the
 | 9 | `ContractIsPaused` | Contract is paused |
 | 6 | `ScheduleNotFound` | No schedule exists with the given `schedule_id` |
 | 7 | `ScheduleNotActive` | Schedule status is `Revoked` or `Completed` |
+
+### `update_beneficiary`
+
+| Error code | `VestingError` variant | Triggering condition |
+|:----------:|------------------------|----------------------|
+| 9 | `ContractIsPaused` | Contract is paused |
+| 6 | `ScheduleNotFound` | No schedule exists with the given `schedule_id` |
+| 7 | `ScheduleNotActive` | Schedule status is `Revoked` or `Completed` |
+| 12 | `CliffAlreadyReached` | `now >= start_time + cliff_duration` — cliff has already been passed |
 
 ### `pause` / `unpause` / `transfer_admin`
 
