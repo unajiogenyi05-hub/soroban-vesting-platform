@@ -7,12 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
-- contracts/vesting/src/lib.rs: `test_cliff_equals_duration_instant_unlock`
-  (#346), previously named `test_create_schedule_cliff_equals_duration`.
-  Asserts that when `cliff_duration == total_duration` nothing is claimable
-  one second before the boundary (`get_claimable() == 0` at `start + 99`) and
-  the full `total_amount` unlocks exactly at `start + total_duration`
-  (`start + 100`), followed by a full claim and `Completed` status.
+- backend/package.json: `nodemonConfig` for `npm run dev` (#353). Nodemon now
+  watches only `src/` for `.js` / `.json` changes and ignores `**/*.test.js`
+  and `coverage/`, so test output and coverage artifacts no longer trigger
+  dev-server restarts.
 - README.md: added a `## Glossary` section defining cliff period, linear
   vesting, vesting schedule statuses (`Active`, `Completed`, `Revoked`,
   `Cancelled`), multisig threshold (N-of-M), unvested / vested / claimable
