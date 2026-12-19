@@ -145,22 +145,26 @@ cargo test --all & (cd backend && npm test) && wait
 
 ## Running All CI Checks Locally
 
-Use `make ci-check` to run every check that CI runs, in the same order, with
-a single command. It fails fast on the first error so you can fix issues
-before pushing.
+Use `make ci-check` to run the contract and backend CI checks with a single
+command. It fails fast on the first error so you can fix issues before pushing.
 
 ```bash
 make ci-check
 ```
 
-This runs the following six steps in order:
+It runs, sequentially:
 
-1. `cargo fmt --all -- --check` — formatting check
-2. `cargo clippy --all --target wasm32v1-none -- -D warnings` — linting
+1. `cargo fmt --all -- --check` — contracts formatting
+2. `cargo clippy --all --target wasm32v1-none -- -D warnings` — contracts lint
 3. `cargo test --all --locked` — contract unit tests
-4. `cargo audit` — dependency vulnerability scan (RustSec)
-5. `cd backend && npm run lint` — backend ESLint
-6. `cd backend && npm test` — backend Jest tests
+4. `stellar contract build` — WASM build
+5. `cd backend && npm ci --ignore-scripts` — backend dependency installation
+6. `cd backend && npm run lint` — backend ESLint
+7. `cd backend && npm test` — backend Jest tests
+
+Prerequisites are the `wasm32v1-none` Rust target and `stellar-cli` (see
+`make setup`). The target also exposes the reusable `fmt-check` and
+`backend-ci-check` commands used by the unified workflow.
 
 ---
 

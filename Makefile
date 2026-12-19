@@ -5,9 +5,10 @@ CONTRACTS := vesting multisig token
 NETWORK   ?= testnet
 SOURCE    ?= $(shell grep SOURCE_ACCOUNT .env 2>/dev/null | cut -d= -f2)
 
-.PHONY: help setup build build-optimized test fmt lint ci-check clean \
+.PHONY: help setup build build-optimized test test-coverage fmt fmt-check lint \
+        lint-all ci-check check-env clean \
         deploy-testnet deploy-mainnet fund \
-        backend-install backend-dev backend-start backend-test
+        backend-install backend-dev backend-start backend-test backend-ci-check
 
 # Default target
 help:
@@ -21,7 +22,10 @@ help:
 	@echo "    make test             Run all contract unit tests"
 	@echo "    make test-coverage    Run tarpaulin and produce HTML coverage report"
 	@echo "    make fmt              Format Rust code"
+	@echo "    make fmt-check        Check Rust formatting without rewriting files"
 	@echo "    make lint             fmt-check + clippy (--target wasm32v1-none)"
+	@echo "    make ci-check         Run CI checks locally (fmt, clippy, tests,"
+	@echo "                         WASM build, backend install + lint + tests)"
 	@echo "    make clean            Remove build artifacts"
 	@echo ""
 	@echo "  Deploy"
@@ -62,17 +66,23 @@ test:
 fmt:
 	cargo fmt --all
 
+fmt-check:
+	cargo fmt --all -- --check
+
 lint:
 	cargo fmt --all -- --check
 	cargo clippy --all --target wasm32v1-none -- -D warnings
 
-# ── CI check (mirrors all CI jobs locally) ────────────────────────────────────
-ci-check: ## Run all CI checks locally (fmt, clippy, tests, backend lint+test)
+# ── CI parity ─────────────────────────────────────────────────────────────────
+# Runs the contract and backend checks in CI order. Each recipe line stops the
+# target, so the first failing command fails `make ci-check` immediately.
+ci-check:
 	cargo fmt --all -- --check
 	cargo clippy --all --target wasm32v1-none -- -D warnings
 	cargo test --all --locked
-	cd backend && npm run lint
-	cd backend && npm test
+	stellar contract build
+	$(MAKE) backend-ci-check
+	@echo "All CI checks passed locally."
 
 # ── Environment ──────────────────────────────────────────────────────────────
 
@@ -125,3 +135,6 @@ backend-start:
 
 backend-test:
 	cd backend && npm test
+
+backend-ci-check:
+	cd backend && npm ci --ignore-scripts && npm run lint && npm test
