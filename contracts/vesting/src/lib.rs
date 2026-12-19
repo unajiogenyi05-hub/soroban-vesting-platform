@@ -3698,6 +3698,63 @@ mod tests {
         );
     }
 
+    /// A schedule with total_amount = 1 (minimum) stays at 0 claimable until
+    /// fully elapsed, then claims exactly 1 token and transitions to Completed.
+    ///
+    /// Because integer division truncates, `elapsed * 1 / 100 == 0` for every
+    /// `elapsed < 100`, so `get_claimable` returns 0 until the schedule ends.
+    /// At `elapsed >= 100` the formula yields `total_amount` (clamped), and the
+    /// claim returns 1 and flips the status to Completed.
+    #[test]
+    fn test_create_schedule_minimum_amount_one() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 1);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token.clone(),
+            total_amount: 1,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // Mid-schedule: integer truncation makes claimable 0.
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        assert_eq!(
+            vesting.get_claimable(&id),
+            0,
+            "claimable must be 0 at elapsed=50 for total_amount=1 (integer truncation)"
+        );
+
+        // At full duration: entire amount becomes claimable.
+        env.ledger().with_mut(|l| l.timestamp = start + 100);
+        assert_eq!(
+            vesting.get_claimable(&id),
+            1,
+            "claimable must be 1 at elapsed=100 for total_amount=1"
+        );
+
+        // Claim transfers exactly 1 token.
+        let claimed = vesting.claim(&id);
+        assert_eq!(claimed, 1, "claim must return exactly 1");
+
+        // Status flips to Completed.
+        let sched = vesting.get_schedule(&id);
+        assert_eq!(
+            sched.status,
+            ScheduleStatus::Completed,
+            "schedule must be Completed after claiming total_amount=1"
+        );
+
+        // Beneficiary received the token.
+        let tk = soroban_sdk::token::Client::new(&env, &token);
+        assert_eq!(tk.balance(&beneficiary), 1);
+    }
+
     // ── schedule_exists ───────────────────────────────────────────────────────
 
     /// schedule_exists returns true for a created schedule and false for an ID

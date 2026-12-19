@@ -76,7 +76,7 @@ rounding losses.
 **Practical consequence:** With `total_amount = 1` and `total_duration = 100`,
 `get_claimable()` returns `0` for every timestamp before the end, and `1`
 exactly at `elapsed >= 100`.  This is correct and tested in
-`test_create_schedule_minimum_amount`.
+`test_create_schedule_minimum_amount_one`.
 
 No tokens are permanently lost.  The total amount is always conserved:
 
