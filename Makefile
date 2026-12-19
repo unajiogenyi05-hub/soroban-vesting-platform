@@ -32,7 +32,9 @@ help:
 	@echo "    make clean            Remove build artifacts"
 	@echo ""
 	@echo "  Deploy"
-	@echo "    make fund             Fund SOURCE_ACCOUNT on testnet"
+	@echo "    make fund             Fund SOURCE_ACCOUNT on testnet (resolves key name to public key)"
+	@echo "    make check-env        Verify deployment inputs (SOURCE_ACCOUNT, ADMIN)"
+	@echo "    make check-contracts  Verify deployed contract IDs are set (post-deploy)"
 	@echo "    make deploy-testnet   Deploy all contracts to testnet"
 	@echo "    make deploy-mainnet   Deploy all contracts to mainnet"
 	@echo ""
@@ -91,14 +93,23 @@ ci-check:
 
 # ── Environment ──────────────────────────────────────────────────────────────
 
-# Verify required environment variables are set before deploying.
-# Source .env first (make does not read .env automatically), e.g.:
+# Verify deployment inputs are set before deploying.
+# .env is sourced automatically below.  You can also run:
 #   set -a; . .env; set +a; make check-env
 check-env:
-	@test -n "$(VESTING_CONTRACT_ID)" || (echo "Error: VESTING_CONTRACT_ID is not set"; exit 1)
-	@test -n "$(TOKEN_CONTRACT_ID)" || (echo "Error: TOKEN_CONTRACT_ID is not set"; exit 1)
-	@test -n "$(MULTISIG_CONTRACT_ID)" || (echo "Error: MULTISIG_CONTRACT_ID is not set"; exit 1)
-	@echo "All required env vars set."
+	@[ -f .env ] && export $$(grep -v '^#' .env | xargs) 2>/dev/null; \
+	test -n "$${SOURCE_ACCOUNT:-$(SOURCE_ACCOUNT)}" || (echo "Error: SOURCE_ACCOUNT is not set. Add it to .env or export it."; exit 1); \
+	test -n "$${ADMIN:-$(ADMIN)}" || (echo "Error: ADMIN is not set. Add it to .env or export it."; exit 1); \
+	echo "Deployment inputs verified (SOURCE_ACCOUNT, ADMIN)."
+
+# Verify deployed contract IDs are set (for runtime / backend use).
+# Run after make deploy-testnet once you have populated the IDs in .env.
+check-contracts:
+	@[ -f .env ] && export $$(grep -v '^#' .env | xargs) 2>/dev/null; \
+	test -n "$${VESTING_CONTRACT_ID:-$(VESTING_CONTRACT_ID)}" || (echo "Error: VESTING_CONTRACT_ID is not set"; exit 1); \
+	test -n "$${TOKEN_CONTRACT_ID:-$(TOKEN_CONTRACT_ID)}" || (echo "Error: TOKEN_CONTRACT_ID is not set"; exit 1); \
+	test -n "$${MULTISIG_CONTRACT_ID:-$(MULTISIG_CONTRACT_ID)}" || (echo "Error: MULTISIG_CONTRACT_ID is not set"; exit 1); \
+	echo "All deployed contract IDs set."
 
 # ── Test coverage ─────────────────────────────────────────────────────────────
 test-coverage:
