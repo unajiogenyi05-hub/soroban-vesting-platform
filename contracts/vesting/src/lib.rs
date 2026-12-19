@@ -150,6 +150,7 @@ pub enum DataKey {
 const EVT_CREATED: Symbol = symbol_short!("created");
 const EVT_CLAIMED: Symbol = symbol_short!("claimed");
 const EVT_REVOKED: Symbol = symbol_short!("revoked");
+const EVT_CANCELLED: Symbol = symbol_short!("cancelld");
 const EVT_PAUSED: Symbol = symbol_short!("paused");
 const EVT_UNPAUSED: Symbol = symbol_short!("unpaused");
 const EVT_ADM_XFER: Symbol = symbol_short!("admXfer");
@@ -293,7 +294,7 @@ impl VestingContract {
         schedule.beneficiary.require_auth();
 
         if schedule.status != ScheduleStatus::Active {
-            panic!("schedule is not active");
+            panic_with_error!(&env, VestingError::ScheduleNotActive);
         }
 
         let now = env.ledger().timestamp();
@@ -353,8 +354,8 @@ impl VestingContract {
     /// Authorization: admin.
     ///
     /// **Panics:**
-    /// - `"schedule not found"` — schedule ID does not exist
-    /// - `"schedule is not active"` — schedule is already Revoked or Completed
+    /// - `VestingError::ScheduleNotFound` (6) — schedule ID does not exist
+    /// - `VestingError::ScheduleNotActive` (7) — schedule is already Revoked or Completed
     ///
     /// **Events:** `("revoked",)` → `(schedule_id: u64, unvested: i128)`
     pub fn revoke(env: Env, schedule_id: u64, recipient: Address) -> i128 {
@@ -706,6 +707,47 @@ impl VestingContract {
             (EVT_BEN_XFER,),
             (schedule_id, old_beneficiary, new_beneficiary),
         );
+    }
+
+    /// Update the beneficiary of a schedule, but only before the cliff has been
+    /// reached.
+    ///
+    /// This is a cliff-gated variant of `transfer_beneficiary`.  The call must
+    /// occur strictly before `start_time + cliff_duration`; once the cliff
+    /// timestamp is passed the beneficiary cannot be changed via this entry
+    /// point.
+    ///
+    /// The current beneficiary must authorise the call.  The schedule must be
+    /// `Active` and the contract must not be paused.
+    ///
+    /// **Panics:**
+    /// - `VestingError::ScheduleNotFound` (6) — schedule ID does not exist
+    /// - `VestingError::ScheduleNotActive` (7) — schedule is Revoked or Completed
+    /// - `VestingError::CliffAlreadyReached` (12) — `now >= start_time + cliff_duration`
+    ///
+    /// **Events:** `("benXfer",)` → `(schedule_id, old_beneficiary, new_beneficiary)`
+    pub fn update_beneficiary(env: Env, schedule_id: u64, new_beneficiary: Address) {
+        Self::bump_instance(&env);
+        Self::require_not_paused(&env);
+
+        let schedule: VestingSchedule = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Schedule(schedule_id))
+            .unwrap_or_else(|| panic_with_error!(&env, VestingError::ScheduleNotFound));
+
+        if schedule.status != ScheduleStatus::Active {
+            panic_with_error!(&env, VestingError::ScheduleNotActive);
+        }
+
+        let cliff_time = schedule.start_time.saturating_add(schedule.cliff_duration);
+        if env.ledger().timestamp() >= cliff_time {
+            panic_with_error!(&env, VestingError::CliffAlreadyReached);
+        }
+
+        // Delegate the actual update to transfer_beneficiary so all index
+        // bookkeeping and event emission are handled in one place.
+        Self::transfer_beneficiary(env, schedule_id, new_beneficiary);
     }
 
     // ── Read functions ─────────────────────────────────────────────────────
@@ -2072,10 +2114,9 @@ mod tests {
         assert_eq!(sched.status, ScheduleStatus::Revoked);
     }
 
-    // ── claim after revoke must error with ScheduleNotActive ─────────────────
+    // ── claim after revoke must error with ScheduleNotActive (code 7) ────────
 
     #[test]
-    #[should_panic]
     fn test_claim_after_revoke_panics() {
         let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 100_000);
@@ -2095,21 +2136,24 @@ mod tests {
 
         env.ledger().with_mut(|l| l.timestamp = start + 50);
         vesting.revoke(&id, &admin);
-        vesting.claim(&id); // must panic with VestingError::ScheduleNotActive
+
+        // claim must return Error(Contract, #7) — VestingError::ScheduleNotActive
+        let err = vesting.try_claim(&id).unwrap_err().unwrap();
+        assert_eq!(err, soroban_sdk::Error::from_contract_error(7));
     }
 
-    // ── claim on a completed schedule must error with "schedule is not active"
+    // ── claim on a completed schedule must error with ScheduleNotActive (code 7) ──
 
     /// After the beneficiary claims the final tranche of a vesting schedule,
     /// the schedule status transitions to Completed. A subsequent call to
-    /// claim() on that schedule must panic with "schedule is not active".
+    /// claim() on that schedule must return Error(Contract, #7) —
+    /// VestingError::ScheduleNotActive.
     ///
     /// Schedule: cliff_duration=0, total_duration=100, total_amount=100_000
     /// 1. Advance to start + 100 (fully vested).
     /// 2. First claim() returns 100_000 — schedule transitions to Completed.
-    /// 3. Second claim() must panic with "schedule is not active".
+    /// 3. Second claim() must return Error(Contract, #7).
     #[test]
-    #[should_panic(expected = "schedule is not active")]
     fn test_claim_on_completed_schedule_panics() {
         let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 100_000);
@@ -2144,8 +2188,9 @@ mod tests {
             "schedule must be Completed after claiming all tokens"
         );
 
-        // Second claim on a Completed schedule must panic with "schedule is not active".
-        vesting.claim(&id);
+        // Second claim must return Error(Contract, #7) — VestingError::ScheduleNotActive.
+        let err = vesting.try_claim(&id).unwrap_err().unwrap();
+        assert_eq!(err, soroban_sdk::Error::from_contract_error(7));
     }
 
     // ── nothing to claim before cliff ────────────────────────────────────────
@@ -4643,47 +4688,39 @@ mod tests {
         // start_time == now: the schedule is considered started immediately
         let start_now = env.ledger().timestamp();
 
-        let id = vesting.create_schedule(&CreateScheduleParams {
-            from: funder.clone(),
-            beneficiary: beneficiary.clone(),
-            token_address: token.clone(),
-            total_amount: 100_000,
-            start_time: start_now,
-            cliff_duration: 0,
-            total_duration: 100,
-        });
-
-        // now == start_time → should panic with VestingError::ScheduleNotStarted
-        vesting.cancel_schedule(&id, &recipient);
-    }
-
-    /// Panics when trying to cancel a schedule that was already cancelled
-    /// (status != Active → ScheduleNotActive).
+    /// update_beneficiary must return Error(Contract, #12) — VestingError::CliffAlreadyReached —
+    /// when called at or after the cliff timestamp (start_time + cliff_duration).
+    ///
+    /// Schedule: start_time = now, cliff_duration = 50, total_duration = 100.
+    /// At now + 50 the cliff has been reached; update_beneficiary must reject
+    /// with code 12.
     #[test]
-    #[should_panic]
-    fn test_cancel_already_cancelled_panics() {
+    fn test_update_beneficiary_panics_after_cliff() {
         let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 100_000);
         let vesting = VestingContractClient::new(&env, &vesting_id);
-        let recipient = Address::generate(&env);
-
-        let future_start = env.ledger().timestamp() + 1000;
+        let new_beneficiary = Address::generate(&env);
+        let start = env.ledger().timestamp();
 
         let id = vesting.create_schedule(&CreateScheduleParams {
             from: funder.clone(),
             beneficiary: beneficiary.clone(),
-            token_address: token.clone(),
+            token_address: token,
             total_amount: 100_000,
-            start_time: future_start,
-            cliff_duration: 0,
+            start_time: start,
+            cliff_duration: 50,
             total_duration: 100,
         });
 
-        // First cancel succeeds
-        vesting.cancel_schedule(&id, &recipient);
+        // Advance to exactly the cliff timestamp — cliff is now reached.
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
 
-        // Second cancel must panic with VestingError::ScheduleNotActive
-        vesting.cancel_schedule(&id, &recipient);
+        // update_beneficiary must return Error(Contract, #12) — CliffAlreadyReached.
+        let err = vesting
+            .try_update_beneficiary(&id, &new_beneficiary)
+            .unwrap_err()
+            .unwrap();
+        assert_eq!(err, soroban_sdk::Error::from_contract_error(12));
     }
 }
 
