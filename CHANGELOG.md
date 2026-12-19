@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Cancelled`), multisig threshold (N-of-M), unvested / vested / claimable
   balances, Soroban storage TTL, and the CEI pattern (#255).
 ### Changed
+- contracts/vesting/src/lib.rs: extracted `validate_schedule_params()` helper
+  (#322). The five schedule-creation parameter checks now live in one private
+  function called before any token transfer by the creation path shared by
+  `create_schedule` and `batch_create_schedule`. Behavior and typed error
+  variants are unchanged.
 - contracts/multisig/src/lib.rs: added `///` API documentation to every public
   function, including parameters, authorization requirements, panics, and
   return values. The `execute()` documentation now explicitly describes its
