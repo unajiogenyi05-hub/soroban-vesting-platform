@@ -46,7 +46,10 @@ make test-coverage
 cargo clippy --all --target wasm32v1-none -- -D warnings
 
 # Format
-cargo fmt --all
+cargo fmt --all          # or: make fmt-fix
+
+# Check formatting without rewriting files
+cargo fmt --all -- --check   # or: make fmt-check
 
 # Scan dependencies for known CVEs (RustSec advisory database)
 cargo audit
@@ -61,6 +64,10 @@ npmr run dev        # starts on port 3001 with hot reload (nodemon)
 npm test           # run Jest test suite
 npm run lint       # run ESLint
 ```
+
+`npm run dev` restarts only when `.js` / `.json` files inside `src/`
+change; `nodemonConfig` in `backend/package.json` excludes test files and
+the `coverage/` directory, so test runs do not trigger restarts.
 
 ### 4. Frontend
 
@@ -145,22 +152,26 @@ cargo test --all & (cd backend && npm test) && wait
 
 ## Running All CI Checks Locally
 
-Use `make ci-check` to run every check that CI runs, in the same order, with
-a single command. It fails fast on the first error so you can fix issues
-before pushing.
+Use `make ci-check` to run the contract and backend CI checks with a single
+command. It fails fast on the first error so you can fix issues before pushing.
 
 ```bash
 make ci-check
 ```
 
-This runs the following six steps in order:
+It runs, sequentially:
 
-1. `cargo fmt --all -- --check` — formatting check
-2. `cargo clippy --all --target wasm32v1-none -- -D warnings` — linting
+1. `cargo fmt --all -- --check` — contracts formatting
+2. `cargo clippy --all --target wasm32v1-none -- -D warnings` — contracts lint
 3. `cargo test --all --locked` — contract unit tests
-4. `cargo audit` — dependency vulnerability scan (RustSec)
-5. `cd backend && npm run lint` — backend ESLint
-6. `cd backend && npm test` — backend Jest tests
+4. `stellar contract build` — WASM build
+5. `cd backend && npm ci --ignore-scripts` — backend dependency installation
+6. `cd backend && npm run lint` — backend ESLint
+7. `cd backend && npm test` — backend Jest tests
+
+Prerequisites are the `wasm32v1-none` Rust target and `stellar-cli` (see
+`make setup`). The target also exposes the reusable `fmt-check` and
+`backend-ci-check` commands used by the unified workflow.
 
 ---
 
@@ -206,6 +217,7 @@ ci: add cargo audit to pipeline
 ### PR checklist
 Before opening a PR, confirm:
 
+- [ ] The [pull request template](.github/PULL_REQUEST_TEMPLATE.md) is complete
 - [ ] `cargo test --all` passes with zero failures
 - [ ] `cargo clippy --all --target wasm32v1-none -- -D warnings` passes
 - [ ] `cargo fmt --all -- --check` passes
@@ -215,6 +227,14 @@ Before opening a PR, confirm:
 - [ ] New functions have `///` doc comments (contracts) or JSDoc (backend/frontend)
 - [ ] `CHANGELOG.md` updated under `[Unreleased]`
 - [ ] PR description references the related issue with `Closes #<number>
+
+You can run both Rust and backend linters together from the repo root:
+
+```bash
+make lint-all
+```
+
+This runs `cargo fmt --check`, `cargo clippy`, and `npm run lint` in sequence.
 
 ---
 
@@ -302,4 +322,9 @@ https://github.com/unajiogenyi05-hub/soroban-vesting-platform/security
 
 ## Reporting Issues
 
-Use the GitHub Issue tracker. Check existing issues before opening a new one. For security vulnerabilities, see [SECURITY.md](SECURITY.md).
+Use the GitHub Issue tracker. Check existing issues before opening a new one.
+
+- For reproducible bugs, use the [Bug report template](.github/ISSUE_TEMPLATE/bug_report.md).
+- For new capabilities or improvements, use the [Feature request template](.github/ISSUE_TEMPLATE/feature_request.md).
+
+For security vulnerabilities, see [SECURITY.md](SECURITY.md).

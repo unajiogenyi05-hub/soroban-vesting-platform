@@ -3,18 +3,14 @@
 
 CONTRACTS := vesting multisig token
 NETWORK   ?= testnet
-SOURCE_ACCOUNT_VAL ?= $(shell grep -v '^\#' .env 2>/dev/null | grep '^SOURCE_ACCOUNT=' | cut -d= -f2-)
-# Resolve the value of SOURCE_ACCOUNT to a G... public key for Friendbot.
-# If it already starts with G it is a public key; otherwise treat it as a
-# stellar-cli key name and derive the address.
-SOURCE ?= $(shell val="$(SOURCE_ACCOUNT_VAL)"; \
-  if echo "$$val" | grep -q '^G'; then echo "$$val"; \
-  elif [ -n "$$val" ]; then stellar keys address "$$val" 2>/dev/null; \
-  else grep -v '^\#' .env 2>/dev/null | grep '^ADMIN_PUBLIC_KEY=' | cut -d= -f2-; fi)
+# SOURCE_ACCOUNT may be a stellar-cli key name, a G... public key, or an S... secret.
+# fund.sh resolves it to a G... address before calling Friendbot.
+SOURCE    ?= $(shell grep -v '^#' .env 2>/dev/null | grep '^SOURCE_ACCOUNT=' | cut -d= -f2-)
 
-.PHONY: help setup build build-optimized test fmt lint ci-check clean \
-        deploy-testnet deploy-mainnet fund check-env check-contracts \
-        backend-install backend-dev backend-start backend-test
+.PHONY: help setup build build-optimized test test-coverage fmt fmt-fix \
+        fmt-check lint lint-all ci-check check-env clean \
+        deploy-testnet deploy-mainnet fund \
+        backend-install backend-dev backend-start backend-test backend-ci-check
 
 # Default target
 help:
@@ -27,8 +23,12 @@ help:
 	@echo "    make build-optimized  Build + optimize WASM sizes"
 	@echo "    make test             Run all contract unit tests"
 	@echo "    make test-coverage    Run tarpaulin and produce HTML coverage report"
-	@echo "    make fmt              Format Rust code"
+	@echo "    make fmt              Alias for fmt-fix (format Rust code)"
+	@echo "    make fmt-fix          Format Rust code in place (cargo fmt --all)"
+	@echo "    make fmt-check        Check Rust formatting without rewriting files"
 	@echo "    make lint             fmt-check + clippy (--target wasm32v1-none)"
+	@echo "    make ci-check         Run CI checks locally (fmt, clippy, tests,"
+	@echo "                         WASM build, backend install + lint + tests)"
 	@echo "    make clean            Remove build artifacts"
 	@echo ""
 	@echo "  Deploy"
@@ -68,20 +68,28 @@ test:
 	cargo test --all
 
 # ── Lint ──────────────────────────────────────────────────────────────────────
-fmt:
+fmt: fmt-fix
+
+fmt-fix:
 	cargo fmt --all
+
+fmt-check:
+	cargo fmt --all -- --check
 
 lint:
 	cargo fmt --all -- --check
 	cargo clippy --all --target wasm32v1-none -- -D warnings
 
-# ── CI check (mirrors all CI jobs locally) ────────────────────────────────────
-ci-check: ## Run all CI checks locally (fmt, clippy, tests, backend lint+test)
+# ── CI parity ─────────────────────────────────────────────────────────────────
+# Runs the contract and backend checks in CI order. Each recipe line stops the
+# target, so the first failing command fails `make ci-check` immediately.
+ci-check:
 	cargo fmt --all -- --check
 	cargo clippy --all --target wasm32v1-none -- -D warnings
 	cargo test --all --locked
-	cd backend && npm run lint
-	cd backend && npm test
+	stellar contract build
+	$(MAKE) backend-ci-check
+	@echo "All CI checks passed locally."
 
 # ── Environment ──────────────────────────────────────────────────────────────
 
@@ -107,6 +115,9 @@ check-contracts:
 test-coverage:
 	cargo tarpaulin --all --engine llvm --out Html --output-dir coverage/
 	@echo "Coverage report: coverage/tarpaulin-report.html"
+
+lint-all: lint
+	cd backend && npm run lint
 
 # ── Clean ─────────────────────────────────────────────────────────────────────
 clean:
@@ -140,3 +151,6 @@ backend-start:
 
 backend-test:
 	cd backend && npm test
+
+backend-ci-check:
+	cd backend && npm ci --ignore-scripts && npm run lint && npm test

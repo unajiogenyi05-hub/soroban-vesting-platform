@@ -40,6 +40,7 @@ describe('Multisig routes', () => {
         .post('/api/multisig/proposal')
         .send({ proposer: VALID_ADDRESS });
       expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/proposer/i);
     });
   });
 
@@ -82,9 +83,10 @@ describe('Multisig routes', () => {
       expect(res.status).toBe(202);
     });
 
-    it('returns 400 when proposalId missing', async () => {
+    it('returns 400 when proposalId is missing', async () => {
       const res = await request(app).post('/api/multisig/execute').send({});
       expect(res.status).toBe(400);
+      expect(res.body.error).toBeDefined();
     });
   });
 
@@ -99,6 +101,14 @@ describe('Multisig routes', () => {
     it('returns 400 when fields missing', async () => {
       const res = await request(app).post('/api/multisig/cancel').send({});
       expect(res.status).toBe(400);
+    });
+
+    it('returns 400 with descriptive error when caller is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/multisig/cancel')
+        .send({ caller: INVALID, proposalId: 1 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/caller/i);
     });
   });
 
@@ -115,6 +125,14 @@ describe('Multisig routes', () => {
       const res = await request(app).get('/api/multisig/threshold');
       expect(res.status).toBe(200);
       expect(res.body.data).toHaveProperty('threshold');
+    });
+  });
+
+  describe('GET /api/multisig/count', () => {
+    it('returns count', async () => {
+      const res = await request(app).get('/api/multisig/count');
+      expect(res.status).toBe(200);
+      expect(res.body.data).toHaveProperty('count');
     });
   });
 

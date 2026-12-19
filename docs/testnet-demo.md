@@ -118,7 +118,25 @@ stellar contract invoke \
   --params "{ \"from\": \"$ADMIN\", \"beneficiary\": \"$BENEFICIARY\", \"token_address\": \"$TOKEN_ID\", \"total_amount\": \"500000\", \"start_time\": $START, \"cliff_duration\": 60, \"total_duration\": 200 }"
 ```
 
-### 7. Claim vested tokens
+### 7. Inspect a schedule
+
+Use the `scripts/query-schedule.sh` helper to read any vesting schedule by ID
+without writing a custom `stellar contract invoke` command:
+
+```bash
+chmod +x scripts/query-schedule.sh
+
+# Pass the contract ID and schedule ID as positional args
+./scripts/query-schedule.sh "$VESTING_ID" 1
+
+# Or set the env var and pass only the schedule ID
+VESTING_CONTRACT_ID="$VESTING_ID" ./scripts/query-schedule.sh "" 1
+```
+
+The script calls `get_schedule` as a simulation, so no signing or XLM fees
+are required.
+
+### 8. Claim vested tokens
 
 After 60 seconds (cliff period):
 
@@ -304,6 +322,28 @@ Complete steps 1–4 of the manual walkthrough above so you have `TOKEN_ID`,
 
 ### Step 1 — Deploy the multisig contract
 
+The quickest way is to use the dedicated deploy script:
+
+```bash
+chmod +x scripts/deploy-multisig.sh
+
+# Single-owner, threshold 1 (demo)
+ADMIN=$(stellar keys address my-admin)
+OWNERS="[\"$ADMIN\"]" THRESHOLD=1 SOURCE_ACCOUNT=my-admin ./scripts/deploy-multisig.sh
+
+export MULTISIG_ID=$(cat deployments.json | jq -r '.multisig_testnet')
+echo "Multisig: $MULTISIG_ID"
+```
+
+For a 2-of-3 production setup pass three addresses and `--threshold 2`:
+
+```bash
+OWNERS='["GAAA...","GBBB...","GCCC..."]' THRESHOLD=2 \
+  SOURCE_ACCOUNT=my-admin ./scripts/deploy-multisig.sh
+```
+
+Alternatively, run the `stellar contract deploy` command directly:
+
 ```bash
 export MULTISIG_ID=$(stellar contract deploy \
   --wasm target/wasm32v1-none/release/multisig.wasm \
@@ -318,6 +358,10 @@ echo "Multisig: $MULTISIG_ID"
 The `--owners` arg is a JSON array of Stellar account addresses. Threshold 1
 means any single owner can confirm and execute a proposal. For a 2-of-3
 setup, pass three addresses and `--threshold 2`.
+
+See [`scripts/deploy-multisig.sh`](../scripts/deploy-multisig.sh) for the full
+list of configurable environment variables (`OWNERS`, `THRESHOLD`,
+`SOURCE_ACCOUNT`, `NETWORK`, `SKIP_BUILD`).
 
 ### Step 2 — Transfer vesting admin to the multisig
 
@@ -498,3 +542,30 @@ See the script header for the full usage and environment variables.
   proposals)
 - Use `revoke_confirmation` to withdraw a confirmation before execution
 - Explore `ProposalAction::UpdateThreshold` to change the required vote count
+
+---
+
+## Node.js SDK example: query claimable amount
+
+The script `scripts/examples/query-claimable.js` shows how to call
+`get_claimable` directly from Node.js using `@stellar/stellar-sdk`, without
+going through the backend REST API.  It is useful for developers building their
+own integrations.
+
+```bash
+# Install dependencies (run once from repo root)
+cd backend && npm ci && cd ..
+
+# Query schedule 1 on the deployed testnet contract
+VESTING_CONTRACT_ID=CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF \
+  node scripts/examples/query-claimable.js
+
+# Override schedule ID and RPC URL
+VESTING_CONTRACT_ID=<your-contract> \
+SCHEDULE_ID=3 \
+STELLAR_RPC_URL=https://soroban-testnet.stellar.org \
+  node scripts/examples/query-claimable.js
+```
+
+The script simulates the contract call (no signing or fees required) and prints
+the claimable token amount as a BigInt value.
