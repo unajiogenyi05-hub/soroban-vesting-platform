@@ -41,6 +41,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from bare strings to typed `VestingError` codes (#497).
 - docs/error-reference.md: created cross-reference listing all 12 vesting error
   codes with their triggering functions and example client matching code (#497).
+- contracts/vesting/src/lib.rs: removed seven calls to the non-existent
+  `is_fully_vested` entry point (found in `test_is_fully_vested_false_before_end`,
+  `test_is_fully_vested_true_at_and_after_end`, `test_is_fully_vested_true_for_completed_schedule`,
+  and `test_is_fully_vested_false_before_cliff`) which caused `E0599: no method
+  named is_fully_vested found for struct VestingContractClient` and blocked the
+  test binary from compiling. Tests now use `time_until_fully_vested` and
+  `get_unvested_amount` as appropriate (#498).
+- CHANGELOG.md, docs/faq.md: corrected test name from
+  `test_create_schedule_minimum_amount` to `test_create_schedule_minimum_amount_one`
+  to match the name that actually exists in `contracts/vesting/src/lib.rs` (#498).
 
 ### Added
 - scripts/deploy-multisig.sh: standalone script to deploy the multisig
@@ -339,7 +349,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed — 2026-11-05
 
 - contracts/vesting/src/lib.rs: removed the accidental duplicate definition
-  of `test_create_schedule_minimum_amount` introduced in #164, which made the
+  of `test_create_schedule_minimum_amount_one` introduced in #164, which made the
   vesting test binary fail to compile (E0428: name defined multiple times).
 
 ### Tests — 2026-11-05

@@ -660,9 +660,8 @@ impl VestingContract {
                 .get(&DataKey::Schedule(id))
                 .unwrap_or_else(|| panic_with_error!(&env, VestingError::ScheduleNotFound));
             if schedule.status == ScheduleStatus::Active {
-                let claimable = (Self::vested_amount(&schedule, now)
-                    - schedule.claimed_amount)
-                    .max(0);
+                let claimable =
+                    (Self::vested_amount(&schedule, now) - schedule.claimed_amount).max(0);
                 total = total.saturating_add(claimable);
             }
         }
