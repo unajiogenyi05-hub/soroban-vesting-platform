@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- .github/workflows/ci.yml: replace invalid `uses: dtolnay/rust-toolchain@${{ matrix.toolchain }}` expression (GitHub Actions does not evaluate expressions in `uses` fields) with `uses: dtolnay/rust-toolchain@stable` and `with: { toolchain: ${{ matrix.toolchain }} }` so the contracts matrix job can start. Closes #495.
+
 ### Added
 - scripts/deploy-multisig.sh: standalone script to deploy the multisig
   contract to any Stellar network with configurable `OWNERS` (JSON array),
