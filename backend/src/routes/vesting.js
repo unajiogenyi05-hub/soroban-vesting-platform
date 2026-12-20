@@ -18,8 +18,12 @@ const { Router } = require('express');
 const { Keypair, nativeToScVal, scValToNative } = require('@stellar/stellar-sdk');
 const logger = require('../logger');
 const { simulateContractCall, validateStellarAddress } = require('../services/stellar');
+const contractIdMiddlewareFactory = require('../middleware/contractId');
 
 const router = Router();
+
+const VESTING_CONTRACT_ID = process.env.VESTING_CONTRACT_ID || '';
+const contractIdMiddleware = contractIdMiddlewareFactory(VESTING_CONTRACT_ID);
 
 // ── Routes ───────────────────────────────────────────────────────────────────
 

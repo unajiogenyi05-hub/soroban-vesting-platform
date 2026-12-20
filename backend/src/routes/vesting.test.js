@@ -1,7 +1,32 @@
 'use strict';
 
 const request = require('supertest');
-const { Keypair, nativeToScVal, scValToNative, StrKey } = require('@stellar/stellar-sdk');
+
+// Mock @stellar/stellar-sdk before any imports to avoid ESM-only dependency issues.
+jest.mock('@stellar/stellar-sdk', () => {
+  const encodeEd25519PublicKey = (buf) => {
+    // Produce a deterministic G... address from a 32-byte buffer.
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    let result = 'G';
+    for (let i = 0; i < 54; i++) {
+      result += chars[buf[i % buf.length] % 32];
+    }
+    return result + 'F';
+  };
+  let secretCounter = 0;
+  return {
+    Keypair: {
+      fromSecret: jest.fn().mockReturnValue({ publicKey: () => 'GPUBKEY' }),
+      random: jest.fn().mockImplementation(() => {
+        secretCounter += 1;
+        return { secret: () => `STEST${String(secretCounter).padStart(51, '0')}` };
+      }),
+    },
+    nativeToScVal: jest.fn().mockImplementation((val) => ({ _mocked: true, val })),
+    scValToNative: jest.fn().mockImplementation((val) => (val && val._mocked ? val.val : BigInt(42000))),
+    StrKey: { encodeEd25519PublicKey },
+  };
+});
 
 // Stub stellar service before requiring the app so routes don't need real RPC.
 jest.mock('../services/stellar', () => ({
@@ -10,6 +35,8 @@ jest.mock('../services/stellar', () => ({
   NETWORK_PASSPHRASE: 'Test SDF Network ; September 2015',
   RPC_URL: 'https://soroban-testnet.stellar.org',
 }));
+
+const { StrKey, Keypair, nativeToScVal, scValToNative } = require('@stellar/stellar-sdk');
 
 const { simulateContractCall } = require('../services/stellar');
 

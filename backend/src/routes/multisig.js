@@ -16,9 +16,14 @@
 
 const { Router } = require('express');
 const logger = require('../logger');
-const { validateStellarAddress } = require('../services/stellar');
+const { simulateContractCall, validateStellarAddress } = require('../services/stellar');
+const contractIdMiddlewareFactory = require('../middleware/contractId');
 
 const router = Router();
+
+const MULTISIG_CONTRACT_ID = process.env.MULTISIG_CONTRACT_ID || '';
+const HAS_LIVE_CONTRACT = Boolean(MULTISIG_CONTRACT_ID);
+const contractIdMiddleware = contractIdMiddlewareFactory(MULTISIG_CONTRACT_ID);
 
 function requireAddress(res, value, field) {
   if (!value) {
