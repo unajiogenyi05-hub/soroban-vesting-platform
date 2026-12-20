@@ -214,6 +214,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README.md: "Backend API — live data note" section now links to
   docs/api.md.
 
+### Fixed — 2026-10-19
+
+- frontend/index.html, frontend/js/app.js: real tab semantics and keyboard support (#508).
+  Navigation container gains `role="tablist"`; each button gains `role="tab"`, an `id`,
+  `aria-controls`, and `tabindex` management (0 on the active tab, −1 on others). Panels
+  gain `role="tabpanel"` and `aria-labelledby`. Arrow-key (←/→), Home, and End handling
+  in app.js moves focus and activates the targeted tab following the WAI-ARIA tabs pattern.
+  The hidden submit button in the multisig form gains `aria-label="Submit form"`.
+  A `:focus-visible` outline is added to `frontend/css/styles.css`.
+
+### Fixed — 2026-10-19
+
+- frontend/index.html, frontend/js/app.js: visible error display for failed API calls (#507).
+  Added `#status-message` live region (`role="status"` `aria-live="polite"`) in the header.
+  Defined `showError`, `showSuccess`, and `clearStatusMessage` helpers targeting it. Token info
+  and owners list failures now appear in both the header region and their section cards. Added
+  `buildUrl(path, params)` helper that drops empty parameters and encodes the rest; replaced all
+  five template-literal URL interpolations with it. When a contract ID is missing, an explanatory
+  note is shown instead of issuing a request that the backend rejects with 400.
+
 ### Fixed — 2026-10-18
 
 - backend/src/routes/vesting.js: reject invalid schedule IDs before converting
