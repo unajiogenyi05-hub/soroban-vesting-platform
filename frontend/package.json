@@ -3,6 +3,6 @@
   "private": true,
   "devDependencies": {
     "eslint": "8.57.0",
-    "html-validate": "8.29.0"
+    "html-validate": "11.29.0"
   }
 }
