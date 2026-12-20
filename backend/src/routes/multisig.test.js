@@ -1,9 +1,9 @@
 'use strict';
 
 const request = require('supertest');
-const { simulateContractCall } = require('../services/stellar');
 
 const VALID_ADDRESS = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+const INVALID = 'not-a-stellar-address';
 
 jest.mock('../services/stellar', () => ({
   simulateContractCall: jest.fn().mockResolvedValue({ result: 'stub' }),
@@ -22,8 +22,6 @@ jest.mock('@stellar/stellar-sdk', () => ({
 process.env.MULTISIG_CONTRACT_ID = 'CTEST0000000000000000000000000000000000000000000000000000';
 
 const app = require('../index');
-
-const MULTISIG_CONTRACT_ID = 'CTEST0000000000000000000000000000000000000000000000000000';
 
 describe('Multisig routes', () => {
   describe('POST /api/multisig/proposal', () => {
@@ -57,6 +55,24 @@ describe('Multisig routes', () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data.id).toBe(1);
+    });
+
+    it('returns 400 for a non-numeric id', async () => {
+      const res = await request(app).get('/api/multisig/proposal/abc');
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('proposalId must be a positive integer');
+    });
+
+    it('returns 400 for id zero', async () => {
+      const res = await request(app).get('/api/multisig/proposal/0');
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('proposalId must be a positive integer');
+    });
+
+    it('returns 400 for a negative id', async () => {
+      const res = await request(app).get('/api/multisig/proposal/-1');
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('proposalId must be a positive integer');
     });
   });
 
@@ -137,18 +153,42 @@ describe('Multisig routes', () => {
   });
 
   describe('GET /api/multisig/owners', () => {
-    it('returns owners list', async () => {
+    it('returns owners list in stub mode (no SOURCE_SECRET_KEY)', async () => {
+      delete process.env.SOURCE_SECRET_KEY;
       const res = await request(app).get('/api/multisig/owners');
       expect(res.status).toBe(200);
       expect(Array.isArray(res.body.data.owners)).toBe(true);
+      expect(res.body.data).toHaveProperty('note');
+    });
+
+    it('calls simulateContractCall and returns owners in live mode', async () => {
+      const { simulateContractCall: mockSim } = require('../services/stellar');
+      process.env.SOURCE_SECRET_KEY = 'SDQFQ4RQMKL7K73TKA3Z6IUXWTUY3XMLHYQH7G4MREIOAG6GZFGIKORJ';
+      mockSim.mockResolvedValueOnce({ result: { returnValue: ['GABC', 'GDEF'] } });
+      const res = await request(app).get('/api/multisig/owners');
+      delete process.env.SOURCE_SECRET_KEY;
+      expect(res.status).toBe(200);
+      expect(mockSim).toHaveBeenCalledWith(expect.objectContaining({ method: 'get_owners' }));
     });
   });
 
   describe('GET /api/multisig/threshold', () => {
-    it('returns threshold', async () => {
+    it('returns threshold in stub mode (no SOURCE_SECRET_KEY)', async () => {
+      delete process.env.SOURCE_SECRET_KEY;
       const res = await request(app).get('/api/multisig/threshold');
       expect(res.status).toBe(200);
       expect(res.body.data).toHaveProperty('threshold');
+      expect(res.body.data).toHaveProperty('note');
+    });
+
+    it('calls simulateContractCall and returns threshold in live mode', async () => {
+      const { simulateContractCall: mockSim } = require('../services/stellar');
+      process.env.SOURCE_SECRET_KEY = 'SDQFQ4RQMKL7K73TKA3Z6IUXWTUY3XMLHYQH7G4MREIOAG6GZFGIKORJ';
+      mockSim.mockResolvedValueOnce({ result: { returnValue: { u32: () => 2 } } });
+      const res = await request(app).get('/api/multisig/threshold');
+      delete process.env.SOURCE_SECRET_KEY;
+      expect(res.status).toBe(200);
+      expect(mockSim).toHaveBeenCalledWith(expect.objectContaining({ method: 'get_threshold' }));
     });
   });
 
