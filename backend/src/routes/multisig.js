@@ -15,17 +15,13 @@
  */
 
 const { Router } = require('express');
+const { simulateContractCall, validateStellarAddress } = require('../services/stellar');
 const logger = require('../logger');
-const { validateStellarAddress } = require('../services/stellar');
 const contractIdMiddleware = require('../middleware/contractId')(
   process.env.MULTISIG_CONTRACT_ID || '',
 );
 
 const router = Router();
-
-const MULTISIG_CONTRACT_ID = process.env.MULTISIG_CONTRACT_ID || '';
-const HAS_LIVE_CONTRACT = Boolean(MULTISIG_CONTRACT_ID);
-const contractIdMiddleware = contractIdMiddlewareFactory(MULTISIG_CONTRACT_ID);
 
 function requireAddress(res, value, field) {
   if (!value) {
@@ -54,7 +50,7 @@ function parseScVal(returnValue) {
         return item;
       });
     }
-  } catch (err) {
+  } catch (_err) {
     // Fall through to returning the raw value below.
   }
   return returnValue;
@@ -80,10 +76,14 @@ router.post('/proposal', contractIdMiddleware, async (req, res, next) => {
 
 router.get('/proposal/:id', contractIdMiddleware, async (req, res, next) => {
   try {
+    const rawId = req.params.id;
+    if (!/^\d+$/.test(rawId) || Number(rawId) <= 0) {
+      return res.status(400).json({ error: 'proposalId must be a positive integer' });
+    }
     res.json({
       success: true,
       data: {
-        id: Number(req.params.id),
+        id: Number(rawId),
         contractId: req.contractId,
         note: 'Set MULTISIG_CONTRACT_ID to read live data.',
       },
@@ -160,9 +160,16 @@ router.post('/cancel', contractIdMiddleware, async (req, res, next) => {
   }
 });
 
+/**
+ * GET /api/multisig/owners
+ *
+ * Live branch: simulates `get_owners()` when both MULTISIG_CONTRACT_ID and
+ * SOURCE_SECRET_KEY are set. Stub: returns owners: [] with a note.
+ */
 router.get('/owners', contractIdMiddleware, async (req, res, next) => {
   try {
-    if (HAS_LIVE_CONTRACT) {
+    const live = Boolean(req.contractId && process.env.SOURCE_SECRET_KEY);
+    if (live) {
       const sim = await simulateContractCall({
         contractId: req.contractId,
         method: 'get_owners',
@@ -172,15 +179,29 @@ router.get('/owners', contractIdMiddleware, async (req, res, next) => {
       const owners = Array.isArray(parsed) ? parsed : [];
       return res.json({ success: true, data: { owners, contractId: req.contractId } });
     }
-    res.json({ success: true, data: { owners: [], contractId: req.contractId } });
+    res.json({
+      success: true,
+      data: {
+        owners: [],
+        contractId: req.contractId,
+        note: 'Set MULTISIG_CONTRACT_ID and SOURCE_SECRET_KEY to read live data.',
+      },
+    });
   } catch (err) {
     next(err);
   }
 });
 
+/**
+ * GET /api/multisig/threshold
+ *
+ * Live branch: simulates `get_threshold()` when both MULTISIG_CONTRACT_ID and
+ * SOURCE_SECRET_KEY are set. Stub: returns threshold: 0 with a note.
+ */
 router.get('/threshold', contractIdMiddleware, async (req, res, next) => {
   try {
-    if (HAS_LIVE_CONTRACT) {
+    const live = Boolean(req.contractId && process.env.SOURCE_SECRET_KEY);
+    if (live) {
       const sim = await simulateContractCall({
         contractId: req.contractId,
         method: 'get_threshold',
@@ -190,7 +211,14 @@ router.get('/threshold', contractIdMiddleware, async (req, res, next) => {
       const threshold = typeof parsed === 'number' ? parsed : 0;
       return res.json({ success: true, data: { threshold, contractId: req.contractId } });
     }
-    res.json({ success: true, data: { threshold: 0, contractId: req.contractId } });
+    res.json({
+      success: true,
+      data: {
+        threshold: 0,
+        contractId: req.contractId,
+        note: 'Set MULTISIG_CONTRACT_ID and SOURCE_SECRET_KEY to read live data.',
+      },
+    });
   } catch (err) {
     next(err);
   }
