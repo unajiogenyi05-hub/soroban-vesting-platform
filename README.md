@@ -282,17 +282,23 @@ create_schedule(params)
 | Function | Auth | Description |
 |----------|------|-------------|
 | `__constructor(admin)` | — | Called once at deploy time; sets admin |
-| `create_schedule(params)` | admin | Lock tokens, create schedule |
-| `claim(schedule_id)` | beneficiary | Claim vested tokens |
-| `revoke(schedule_id, recipient)` | admin | Return unvested tokens |
-| `pause()` / `unpause()` | admin | Emergency freeze |
-| `transfer_admin(new_admin)` | admin + new_admin | Transfer admin role |
+| `create_schedule(params)` | admin | Lock tokens, create a vesting schedule |
+| `batch_create_schedule(params)` | admin | Create multiple schedules atomically in one transaction; any validation failure rolls back all; panics with `BatchEmpty` if the list is empty; pause-gated |
+| `claim(schedule_id)` | beneficiary | Claim all vested-but-unclaimed tokens for a schedule |
+| `revoke(schedule_id, recipient)` | admin | Return unvested tokens to recipient; pays any vested-but-unclaimed amount to beneficiary first; not pause-gated |
+| `pause()` / `unpause()` | admin | Emergency freeze / unfreeze |
+| `transfer_admin(new_admin)` | admin + new_admin | Transfer admin role; both current and new admin must authorise; not pause-gated |
+| `transfer_beneficiary(schedule_id, new_beneficiary)` | beneficiary | Reassign an Active schedule to a new address; preserves `claimed_amount`; pause-gated |
 | `extend_ttl()` | anyone | Permissionless instance keep-alive |
-| `get_schedule(id)` | — | Read-only: schedule data |
-| `get_claimable(id)` | — | Read-only: claimable amount now |
+| `get_schedule(id)` | — | Read-only: full schedule struct |
+| `get_claimable(id)` | — | Read-only: claimable amount at the current ledger time |
+| `get_claimable_at(schedule_id, timestamp)` | — | Read-only: projected claimable at an arbitrary timestamp; useful for dashboards showing future vesting; no TTL bump |
 | `get_beneficiary_schedules(beneficiary)` | — | Read-only: schedule IDs for an address |
+| `get_claimed_by_beneficiary(beneficiary)` | — | Read-only: total claimed across all schedules for a beneficiary; returns 0 for addresses with no schedules; no TTL bump |
+| `get_unvested_amount(schedule_id)` | — | Read-only: `total_amount − vested_amount(now)`, clamped to 0; returns 0 once fully vested; no TTL bump |
+| `time_until_fully_vested(id)` | — | Read-only: seconds remaining until schedule fully vests; 0 if already complete; no TTL bump |
+| `schedule_exists(schedule_id)` | — | Read-only: true if the schedule ID exists, false otherwise; safe to probe without catching a panic; no TTL bump |
 | `schedule_count()` / `get_admin()` / `is_paused()` | — | Read-only state queries |
-| `time_until_fully_vested(id)` | — | Read-only: seconds remaining until schedule fully vests; 0 if already complete |
 
 ### Multisig
 
@@ -359,7 +365,9 @@ must remain available even during an emergency freeze.
 | Function | Pause-gated? | Rationale |
 |----------|:------------:|-----------|
 | `create_schedule` | ✓ yes | No new funds should be locked while paused |
+| `batch_create_schedule` | ✓ yes | Same rationale as `create_schedule`; no new funds locked while paused |
 | `claim` | ✓ yes | Outbound transfers halted during an incident |
+| `transfer_beneficiary` | ✓ yes | Beneficiary reassignment halted during a freeze to prevent ownership race conditions |
 | `revoke` | **✗ no** | The admin must be able to recover unvested funds and pay out already-vested tokens even while the contract is paused, so that a paused contract is never a permanent fund lock |
 | `transfer_admin` | **✗ no** | Admin hand-off must always be possible; blocking it could leave the contract stuck with no way to unpause |
 

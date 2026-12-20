@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed — 2026-10-19
+
+- README.md: vesting API table and pause table corrections (#510). Added six missing entry points to
+  the vesting function table (`batch_create_schedule`, `transfer_beneficiary`, `get_claimable_at`,
+  `get_claimed_by_beneficiary`, `get_unvested_amount`, `schedule_exists`), each with auth requirement
+  and a description derived from the contract source doc comments. Added `batch_create_schedule` and
+  `transfer_beneficiary` to the vesting pause table with rationales matching the `require_not_paused`
+  guards in the source.
+
+### Added — 2026-10-19
+
+- frontend/js/lib/api.js, frontend/test/lib.test.js: extracted pure helpers and Node test suite (#509).
+  `validateAddress`, `validateAmount`, and `buildApiUrl` moved to `frontend/js/lib/api.js`, which
+  loads in both browser (attached to `window`) and Node (via `module.exports`). `frontend/test/lib.test.js`
+  covers accept/reject cases for both validators (56-char base32 positives; short, lowercase,
+  wrong-prefix, digit 1 and 8, empty, non-string negatives) and URL builder empty-parameter and
+  encoding behaviour using the built-in Node test runner. `frontend/package.json` added with
+  `"test": "node --test test/"`. The frontend CI job gains a test step.
+
 ### Added — 2026-10-19
 
 - docs/api.md: REST API reference for the backend (#60). One
@@ -22,6 +41,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - README.md: "Backend API — live data note" section now links to
   docs/api.md.
+
+### Fixed — 2026-10-19
+
+- frontend/index.html, frontend/js/app.js: real tab semantics and keyboard support (#508).
+  Navigation container gains `role="tablist"`; each button gains `role="tab"`, an `id`,
+  `aria-controls`, and `tabindex` management (0 on the active tab, −1 on others). Panels
+  gain `role="tabpanel"` and `aria-labelledby`. Arrow-key (←/→), Home, and End handling
+  in app.js moves focus and activates the targeted tab following the WAI-ARIA tabs pattern.
+  The hidden submit button in the multisig form gains `aria-label="Submit form"`.
+  A `:focus-visible` outline is added to `frontend/css/styles.css`.
 
 ### Fixed — 2026-10-18
 
