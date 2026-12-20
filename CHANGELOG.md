@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Fixed
+
+- docs/events.md: corrected the vesting `claimed` event data field name from `amount` to `claimable`, matching the variable published by `claim` in `contracts/vesting/src/lib.rs`. Added missing `cancelled` vesting event row (`cancel_schedule` emits `("cancelled",)` → `(schedule_id, total_amount)`). Added `batch_revoke` as a co-emitter of the `revoked` event. Corrected the multisig `executed` event data from bare `proposal_id: u64` to `(proposal_id: u64, proposer: Address)`, and `cancelled` from bare `proposal_id: u64` to `(proposal_id: u64, caller: Address)`, matching the actual `env.events().publish` calls. Updated the note about bare-value events to reflect that only `ownerAdd` and `ownerRm` carry bare values. Closes #513.
+
+### Added
+
+- docs/error-reference.md: consolidated error-code reference for all three contracts. Token section maps all nine `TokenError` codes to triggering functions and conditions. Vesting section maps all eleven `VestingError` codes, notes that `schedule_exists` never panics (not a `ScheduleNotFound` trigger), documents the untyped `panic!` in `claim`, and notes auth-level panics. Multisig section lists every plain `panic!` message with its function and condition (the multisig has no typed error enum). Closes #513.
 ### Tests
 - contracts/multisig/src/lib.rs: `test_confirm_on_cancelled_proposal_panics` (#228).
   Verifies that `confirm()` panics with `"proposal not pending"` when called on a
