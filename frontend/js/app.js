@@ -66,23 +66,73 @@ function clearResult(id) {
   if (el) { el.textContent = ''; el.className = 'form-result'; }
 }
 
+function showError(message) {
+  const el = document.getElementById('status-message');
+  if (!el) return;
+  el.textContent = message;
+  el.className = 'status-message error';
+}
+
+function showSuccess(message) {
+  const el = document.getElementById('status-message');
+  if (!el) return;
+  el.textContent = message;
+  el.className = 'status-message success';
+}
+
+function clearStatusMessage() {
+  const el = document.getElementById('status-message');
+  if (el) { el.textContent = ''; el.className = 'status-message'; }
+}
+
+/**
+ * Build a URL with query params, skipping empty/null values and encoding the rest.
+ */
+function buildUrl(path, params) {
+  const query = Object.entries(params)
+    .filter(([, v]) => v !== '' && v != null)
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join('&');
+  return query ? `${path}?${query}` : path;
+}
+
 // ── Tab navigation ────────────────────────────────────────────────────────────
+
+function activateTab(btn) {
+  const tab = btn.dataset.tab;
+  document.querySelectorAll('.nav-btn').forEach((b) => {
+    b.classList.remove('active');
+    b.setAttribute('aria-selected', 'false');
+    b.setAttribute('tabindex', '-1');
+  });
+  btn.classList.add('active');
+  btn.setAttribute('aria-selected', 'true');
+  btn.setAttribute('tabindex', '0');
+  document.querySelectorAll('.tab-panel').forEach((panel) => {
+    panel.classList.toggle('hidden', panel.id !== `tab-${tab}`);
+  });
+}
 
 document.querySelectorAll('.nav-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const tab = btn.dataset.tab;
-
-    document.querySelectorAll('.nav-btn').forEach((b) => {
-      b.classList.remove('active');
-      b.setAttribute('aria-selected', 'false');
-    });
-    btn.classList.add('active');
-    btn.setAttribute('aria-selected', 'true');
-
-    document.querySelectorAll('.tab-panel').forEach((panel) => {
-      panel.classList.toggle('hidden', panel.id !== `tab-${tab}`);
-    });
+    activateTab(btn);
+    btn.focus();
   });
+});
+
+document.querySelector('[role="tablist"]')?.addEventListener('keydown', (e) => {
+  const tabs = Array.from(document.querySelectorAll('.nav-btn'));
+  const idx = tabs.indexOf(document.activeElement);
+  if (idx === -1) return;
+  let next = idx;
+  if (e.key === 'ArrowRight') { next = (idx + 1) % tabs.length; }
+  else if (e.key === 'ArrowLeft') { next = (idx - 1 + tabs.length) % tabs.length; }
+  else if (e.key === 'Home') { next = 0; }
+  else if (e.key === 'End') { next = tabs.length - 1; }
+  else { return; }
+  e.preventDefault();
+  activateTab(tabs[next]);
+  tabs[next].focus();
 });
 
 // ── Health check ──────────────────────────────────────────────────────────────
@@ -108,9 +158,9 @@ async function checkApiHealth() {
 
 async function loadDashboardStats() {
   const [vestCount, tokenInfo, propCount] = await Promise.all([
-    apiFetch(`/vesting/count?contractId=${state.vestingContractId}`),
-    apiFetch(`/token/info?contractId=${state.tokenContractId}`),
-    apiFetch(`/multisig/count?contractId=${state.multisigContractId}`),
+    apiFetch(buildUrl('/vesting/count', { contractId: state.vestingContractId })),
+    apiFetch(buildUrl('/token/info', { contractId: state.tokenContractId })),
+    apiFetch(buildUrl('/multisig/count', { contractId: state.multisigContractId })),
   ]);
 
   const statSchedules = document.getElementById('statSchedules');
@@ -167,7 +217,7 @@ document.getElementById('checkClaimableBtn')?.addEventListener('click', async ()
   if (!id) { showResult('claimResult', '✗ Enter a schedule ID', 'error'); return; }
 
   const { ok, data, error } = await apiFetch(
-    `/vesting/claimable/${id}?contractId=${state.vestingContractId}`
+    buildUrl('/vesting/claimable/' + encodeURIComponent(id), { contractId: state.vestingContractId })
   );
   if (ok) {
     showResult('claimResult', `Claimable: ${data?.claimableAmount ?? 0} tokens`, 'success');
@@ -221,12 +271,20 @@ document.getElementById('revokeForm')?.addEventListener('submit', async (e) => {
 // ── Token tab ─────────────────────────────────────────────────────────────────
 
 document.getElementById('loadTokenInfoBtn')?.addEventListener('click', async () => {
-  const { ok, data, error } = await apiFetch(
-    `/token/info?contractId=${state.tokenContractId}`
-  );
   const grid = document.getElementById('tokenInfoGrid');
   if (!grid) return;
-  if (!ok) { grid.innerHTML = `<span style="color:var(--color-danger)">${error}</span>`; return; }
+  if (!state.tokenContractId) {
+    grid.innerHTML = '<span>Set TOKEN_CONTRACT_ID in the Contract Addresses panel first.</span>';
+    return;
+  }
+  const { ok, data, error } = await apiFetch(
+    buildUrl('/token/info', { contractId: state.tokenContractId })
+  );
+  if (!ok) {
+    showError(error || 'Token info request failed');
+    grid.innerHTML = `<span style="color:var(--color-danger)">${error}</span>`;
+    return;
+  }
 
   const items = [
     ['Name',    data?.name        ?? '—'],
@@ -247,7 +305,7 @@ document.getElementById('balanceForm')?.addEventListener('submit', async (e) => 
   clearResult('balanceResult');
   const addr = document.getElementById('bal-addr').value.trim();
   const { ok, data, error } = await apiFetch(
-    `/token/balance/${addr}?contractId=${state.tokenContractId}`
+    buildUrl('/token/balance/' + encodeURIComponent(addr), { contractId: state.tokenContractId })
   );
   if (ok) {
     showResult('balanceResult', `Balance: ${data?.balance ?? 0}`, 'success');
@@ -355,12 +413,20 @@ document.getElementById('executeBtn')?.addEventListener('click', async () => {
 });
 
 document.getElementById('loadOwnersBtn')?.addEventListener('click', async () => {
-  const { ok, data, error } = await apiFetch(
-    `/multisig/owners?contractId=${state.multisigContractId}`
-  );
   const list = document.getElementById('ownersList');
   if (!list) return;
-  if (!ok) { list.innerHTML = `<li style="color:var(--color-danger)">${error}</li>`; return; }
+  if (!state.multisigContractId) {
+    list.innerHTML = '<li>Set MULTISIG_CONTRACT_ID in the Contract Addresses panel first.</li>';
+    return;
+  }
+  const { ok, data, error } = await apiFetch(
+    buildUrl('/multisig/owners', { contractId: state.multisigContractId })
+  );
+  if (!ok) {
+    showError(error || 'Owners request failed');
+    list.innerHTML = `<li style="color:var(--color-danger)">${error}</li>`;
+    return;
+  }
   const owners = data?.owners || [];
   if (!owners.length) {
     list.innerHTML = '<li>No owners found (set MULTISIG_CONTRACT_ID)</li>';
