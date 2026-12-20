@@ -6,11 +6,59 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- .github/workflows/ci.yml: replace invalid `uses: dtolnay/rust-toolchain@${{ matrix.toolchain }}` expression (GitHub Actions does not evaluate expressions in `uses` fields) with `uses: dtolnay/rust-toolchain@stable` and `with: { toolchain: ${{ matrix.toolchain }} }` so the contracts matrix job can start. Closes #495.
 
 ### Added
-
-- docs/mainnet-checklist.md: pre-mainnet checklist covering security audit, key management, TTL constants review, CI hygiene, monitoring and keep-alive, contract upgrade plan, frontend wallet integration, and legal/compliance considerations. Each section lists concrete, actionable checkbox items grounded in the codebase and standard Stellar/Soroban practice. No invented security advice. Closes #89.
-- README.md: "Status and limitations" Mainnet row now links to `docs/mainnet-checklist.md`. Closes #89.
+- backend/package.json: `nodemonConfig` for `npm run dev` (#353). Nodemon now
+  watches only `src/` for `.js` / `.json` changes and ignores `**/*.test.js`
+  and `coverage/`, so test output and coverage artifacts no longer trigger
+  dev-server restarts.
+- README.md: added a `## Glossary` section defining cliff period, linear
+  vesting, vesting schedule statuses (`Active`, `Completed`, `Revoked`,
+  `Cancelled`), multisig threshold (N-of-M), unvested / vested / claimable
+  balances, Soroban storage TTL, and the CEI pattern (#255).
+### Changed
+- contracts/vesting/src/lib.rs: extracted `validate_schedule_params()` helper
+  (#322). The five schedule-creation parameter checks now live in one private
+  function called before any token transfer by the creation path shared by
+  `create_schedule` and `batch_create_schedule`. Behavior and typed error
+  variants are unchanged.
+- contracts/multisig/src/lib.rs: added `///` API documentation to every public
+  function, including parameters, authorization requirements, panics, and
+  return values. The `execute()` documentation now explicitly describes its
+  permissionless semantics and threshold-only authorization (#258).
+### Fixed
+- contracts/vesting/src/lib.rs: restored compilation of the vesting test
+  target, which was broken on `main`. Re-added the `VestingError::CliffAlreadyReached`
+  variant (now code 12, since `ScheduleNotStarted` occupies 11) that
+  `update_beneficiary` still panics with, and restored the
+  `is_fully_vested(env, schedule_id) -> bool` view function (#314) whose
+  four tests still referenced it. `test_update_beneficiary_panics_after_cliff`
+  now expects error code 12. Updated `docs/error-reference.md` and
+  `contracts/vesting/README.md` accordingly.
+- contracts/multisig/src/lib.rs: restored compilation of the multisig test
+  target. The `test_proposal_count_increments_correctly` and three
+  `test_is_executable_*` tests had been appended inside `mod prop_tests`,
+  where the `tests`-module helpers (`setup_2of3`, `call_action`,
+  `stub_token`) are not in scope; they now live in `mod tests` next to the
+  other unit tests. No test logic changed; the three duplicated
+  `test_is_executable_*` copies (the originals at their existing location were
+  kept) and an unused `vec` import in the vesting tests were removed.
+- backend/src/routes/vesting.test.js: fixed test suite crash caused by the
+  ESM-only `uint8array-extras` transitive dependency of `@stellar/stellar-sdk`
+  breaking Jest's CommonJS transform (#108). Added a full `jest.mock` for
+  `@stellar/stellar-sdk` (matching the token test pattern) so the SDK is never
+  loaded by Jest directly. Replaced the orphaned `mockSimulate` jest.fn() with
+  the actual `simulateContractCall` mock obtained from `jest.mock('../services/stellar')`
+  in all live-call assertions — the old `mockSimulate` was never connected to
+  the route and those tests were silently vacuous. All 42 vesting tests now pass.
+### Tests
+- backend/src/routes/token.test.js: added "returns 400 when amount is zero or
+  negative" test case to `describe('POST /api/token/burn')` (#213). Also
+  added the matching validation guard (`Number(amount) <= 0` → 400) to the
+  `/burn` route in `backend/src/routes/token.js`, since `!amount` only catches
+  falsy values and would have allowed a negative amount through.
 ### Tests
 - contracts/multisig/src/lib.rs: `test_confirm_on_cancelled_proposal_panics` (#228).
   Verifies that `confirm()` panics with `"proposal not pending"` when called on a
@@ -166,6 +214,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README.md: "Backend API — live data note" section now links to
   docs/api.md.
 
+### Fixed — 2026-10-19
+
+- frontend/index.html, frontend/js/app.js: real tab semantics and keyboard support (#508).
+  Navigation container gains `role="tablist"`; each button gains `role="tab"`, an `id`,
+  `aria-controls`, and `tabindex` management (0 on the active tab, −1 on others). Panels
+  gain `role="tabpanel"` and `aria-labelledby`. Arrow-key (←/→), Home, and End handling
+  in app.js moves focus and activates the targeted tab following the WAI-ARIA tabs pattern.
+  The hidden submit button in the multisig form gains `aria-label="Submit form"`.
+  A `:focus-visible` outline is added to `frontend/css/styles.css`.
+
+### Fixed — 2026-10-19
+
+- frontend/index.html, frontend/js/app.js: visible error display for failed API calls (#507).
+  Added `#status-message` live region (`role="status"` `aria-live="polite"`) in the header.
+  Defined `showError`, `showSuccess`, and `clearStatusMessage` helpers targeting it. Token info
+  and owners list failures now appear in both the header region and their section cards. Added
+  `buildUrl(path, params)` helper that drops empty parameters and encodes the rest; replaced all
+  five template-literal URL interpolations with it. When a contract ID is missing, an explanatory
+  note is shown instead of issuing a request that the backend rejects with 400.
+
 ### Fixed — 2026-10-18
 
 - backend/src/routes/vesting.js: reject invalid schedule IDs before converting
@@ -173,6 +241,110 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   returns HTTP 400 with `{ error: 'scheduleId must be a positive integer' }` for
   non-numeric or negative IDs instead of crashing with a 500. Added regression
   coverage in `backend/src/routes/vesting.test.js` for `abc` and `-1` inputs.
+
+### Added — 2026-10-18
+
+- contracts/vesting: `update_beneficiary(env, schedule_id: u64,
+  new_beneficiary: Address)` (#318). Admin-initiated correction of a
+  schedule's beneficiary address, covering the case where a beneficiary loses
+  access to their wallet before any tokens have vested. Requires admin auth,
+  requires the schedule to be `Active`, and is restricted to the pre-cliff
+  window (`now < start_time + cliff_duration`), where vested and claimed
+  amounts are both 0 so there is never an outstanding claimable amount to
+  reconcile. Updates the schedule record and both `BeneficiarySchedules`
+  index entries atomically and reuses the `("benXfer",)` event with payload
+  `(schedule_id, old_beneficiary, new_beneficiary)`. New `VestingError`
+  variant `CliffAlreadyReached` (code 11) for post-cliff calls. Shared index
+  moves refactored into `reassign_schedule_index()`, now used by both
+  `transfer_beneficiary` and `update_beneficiary`. Tests:
+  `test_update_beneficiary_success` (state, indexes, event payload, and a
+  later claim by the new beneficiary),
+  `test_update_beneficiary_panics_after_cliff`,
+  `test_update_beneficiary_panics_on_revoked_schedule`,
+  `test_update_beneficiary_panics_if_not_admin` (auth dropped via
+  `env.set_auths(&[])`), plus
+  `test_transfer_beneficiary_updates_schedule_and_indexes` covering the
+  refactored path. `contracts/vesting/README.md` updated: function entry,
+  events table row for `("benXfer",)`, storage writers, panic-conditions
+  table for `update_beneficiary`, and admin-only function list.
+
+- CI fixes required for `cargo fmt --all -- --check`,
+  `cargo clippy --all ... -D warnings`, and `cargo test --all --locked` to
+  pass again: (1) `contracts/multisig/src/lib.rs` — four over-long
+  `assert_eq!` lines in `test_proposal_count_increments` reformatted by
+  `cargo fmt` (main currently fails the fmt job with rustfmt from the
+  stable toolchain CI uses); (2) `contracts/token/src/lib.rs` —
+  `test_constructor_rejects_decimals_too_large` now expects
+  `Error(Context, InvalidAction)`, the failure surface `env.register`
+  raises under soroban-sdk 27 testutils when a constructor panics with a
+  typed contract error (`TokenError::DecimalsTooLarge`, code 1).  The
+  contract guard itself is unchanged; only the test's panic expectation
+  is corrected so `cargo test --all` is green.
+
+### Added — 2026-10-18
+
+- docs/faq.md: six new answers to common integration questions (#317),
+  bringing the FAQ to 18 entries and closing the gaps integrators previously
+  had to mine from the README, architecture notes and contract source:
+  - *Can I use any SEP-0041 token, or only the token in this repo?* — the
+    vesting contract stores a per-schedule token address and transfers via
+    `soroban_sdk::token::Client`, so any SEP-0041 implementation works,
+    including SAC-wrapped classic assets; amounts are smallest units.
+  - *Can the beneficiary transfer their schedule?* — `transfer_beneficiary`
+    semantics: current-beneficiary auth, Active schedule, not paused,
+    parameters and `claimed_amount` preserved, both index entries moved,
+    `("benXfer",)` emitted; admin-side route is revoke + re-create.
+  - *Maximum schedules per beneficiary?* — no contract cap; practical limits
+    are Soroban write/instruction budgets, and `get_claimed_by_beneficiary`
+    cost grows linearly with the index size.
+  - *Running the backend without a deployed contract* — boot steps, the
+    `contractId` requirement, the documented stub responses (202 on
+    schedule creation, `claimableAmount: 0` reads), and the env vars needed
+    for live data.
+  - *Testing without deploying to Testnet* — simulated-`Env` unit tests,
+    offline Jest route tests, and a local `soroban-rpc` quickstart as the
+    near-production option.
+  - *Why claim() fails with "nothing to claim"* — `VestingError::
+    NothingToClaim` (code 8) fires when vested − claimed ≤ 0: before the
+    cliff end or between vesting steps; a fully claimed schedule fails with
+    `ScheduleNotActive` instead; poll `get_claimable()` first.
+  The table of contents was extended accordingly.  The README already links
+  the FAQ from its documentation index.
+
+- CI baseline fixes so this PR's fmt/clippy/test jobs are green:
+  `cargo fmt --all` applied to four over-long `assert_eq!` lines in
+  `contracts/multisig/src/lib.rs` (main currently fails
+  `cargo fmt --all -- --check` with the stable-toolchain rustfmt CI uses),
+  and `contracts/token/src/lib.rs`
+  `test_constructor_rejects_decimals_too_large` now expects
+  `Error(Context, InvalidAction)` — the panic surface `env.register` raises
+  under soroban-sdk 27 testutils when the constructor fails with
+  `TokenError::DecimalsTooLarge` (code 1).  Neither contract's behavior
+  changes.
+
+### Added — 2026-10-18
+
+- .env.example: `STELLAR_RPC_URL` entry with a purpose description and
+  default (#316).  The variable is read by `backend/src/services/stellar.js`
+  (`process.env.STELLAR_RPC_URL || 'https://soroban-testnet.stellar.org'`)
+  to build the Soroban RPC server used for account loads, transaction
+  simulation and submission, but it had no `.env.example` entry.  The new
+  comment documents that the variable is optional, states the Testnet
+  fallback default, and explains when to set it (custom routing, higher rate
+  limits, or a network other than Testnet).  The README "Backend API — live
+  data note" env block now lists `STELLAR_RPC_URL` alongside the contract
+  IDs and signing key.
+
+- CI baseline fixes so this PR's fmt/clippy/test jobs are green:
+  `cargo fmt --all` applied to four over-long `assert_eq!` lines in
+  `contracts/multisig/src/lib.rs` (main currently fails
+  `cargo fmt --all -- --check` with the stable-toolchain rustfmt CI uses),
+  and `contracts/token/src/lib.rs`
+  `test_constructor_rejects_decimals_too_large` now expects
+  `Error(Context, InvalidAction)` — the panic surface `env.register` raises
+  under soroban-sdk 27 testutils when the constructor fails with
+  `TokenError::DecimalsTooLarge` (code 1).  Neither contract's behavior
+  changes.
 
 ### Added — 2026-10-17
 
@@ -327,7 +499,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed — 2026-11-05
 
 - contracts/vesting/src/lib.rs: removed the accidental duplicate definition
-  of `test_create_schedule_minimum_amount` introduced in #164, which made the
+  of `test_create_schedule_minimum_amount_one` introduced in #164, which made the
   vesting test binary fail to compile (E0428: name defined multiple times).
 
 ### Tests — 2026-11-05
@@ -346,6 +518,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in src/index.js responds with { error: 'Not found' }; the test
   asserts both the 404 status and that res.body.error is defined,
   across GET /api, GET non-/api, and POST cases.
+
+### Tests — 2026-10-17
+
+- contracts/vesting/src/lib.rs: `test_create_schedule_minimum_amount_one`
+  for the minimum viable schedule (`total_amount = 1`) (#344). Asserts that
+  integer division floors the midpoint claimable amount to 0
+  (`50 * 1 / 100`) and that exactly 1 token is claimable and paid out at
+  `elapsed >= total_duration`. Also removes an accidental duplicate
+  definition of the prior `test_create_schedule_minimum_amount` that broke
+  the vesting test build (E0428); the surviving test is the renamed
+  `_one` variant.
+
+### Tests — 2026-10-17
+
+- contracts/token/src/lib.rs: `test_transfer_to_self_leaves_balance_unchanged`
+  for `transfer()` with `from == to` (#336). Because `_transfer()` writes the
+  debited sender balance before reading the recipient balance, both writes hit
+  the same persistent key when the addresses are equal; the test pins the
+  invariant that the balance and `total_supply()` are unchanged.
+
+### Tests — 2026-10-17
+
+- contracts/token/src/lib.rs:
+  `test_transfer_admin_old_admin_loses_mint` for `transfer_admin()` (#337).
+  Hands the admin role to a new address, disables mocked auths with
+  `env.set_auths(&[])`, then attempts `mint()` and asserts it panics with an
+  unauthorized-function error — the old admin can no longer satisfy
+  `require_admin()` after the hand-off.
 
 ### Tests — 2026-10-16
 
@@ -401,6 +601,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as the reviewer for all files, with explicit patterns for `contracts/`,
   `.github/`, `backend/`, `frontend/`, and `scripts/` (#116). Includes an
   explanatory comment on how to add new reviewers.
+
+### Added — 2026-10-17
+
+- contracts/vesting/src/lib.rs: added `schedule_exists(env, schedule_id) -> bool`
+  view function (#311). Returns true if a schedule with the given ID exists in
+  persistent storage, false otherwise. Clients can safely probe for schedule
+  existence without catching a panic from get_schedule(), which is particularly
+  useful when iterating over a range of IDs. Never panics for any input.
+  Read-only; no write footprint. Tests and README documentation included.
+
+### Added — 2026-10-17
+
+- contracts/vesting/src/lib.rs: added `is_fully_vested(env, schedule_id) -> bool`
+  view function (#314). Returns `true` once `elapsed >= total_duration`, matching
+  the `is_paused()` naming pattern for boolean state queries. Clients no longer
+  need to fetch the full schedule and compute `get_claimable() == 0 &&
+  schedule.status == Completed` themselves. Read-only; no write footprint.
+
+### Added — 2026-10-17
+
+- contracts/multisig/src/lib.rs: added `get_pending_proposals() -> Vec<u64>`
+  view function (#313). Returns the IDs of all proposals currently in
+  `Pending` status. Callers previously had to iterate 1..=proposal_count and
+  filter by status themselves. Complexity is O(n) in the number of proposals
+  ever submitted; this is documented in both the function doc-comment and the
+  README. Read-only; no write footprint.
+
+### Added — 2026-10-17
+
+- contracts/vesting/src/lib.rs: added `get_claimable_at(env, schedule_id, timestamp)
+  -> i128` view function (#312). Computes the claimable amount at any arbitrary
+  timestamp (past, present, or future) rather than only the current ledger time.
+  Uses the existing private `vested_amount` helper, so it shares the same
+  linear vesting formula. Read-only; no write footprint.
 
 ### Changed — 2026-10-16
 
@@ -477,6 +711,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `VestingError::Variant (N)` references, matching the `panic_with_error!`
   calls already in `lib.rs`. No code changes — all `panic!` strings were
   already replaced by `VestingError` in the `#[contracterror]` enum (PR #124).
+
+### Changed
+
+- contracts/multisig/src/lib.rs: `require_owner()` now delegates to
+  `is_owner()` instead of duplicating the ownership check inline (#323).
+  Both functions now share a single implementation, ensuring they can never
+  silently diverge. No behavior change; all existing multisig tests pass.
 
 ### Tests — 2026-10-16
 
@@ -714,6 +955,103 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `get_proposal()` call. Tests `test_execute_proposal_stored_fields` and
   `test_cancel_by_proposer` updated to assert the new payload. README events table
   updated.
+
+### Added — 2026-10-16
+
+- contracts/vesting/README.md: "Rounding behavior" section (#96). Documents
+  that `vested_amount` uses integer (floor) division
+  (`elapsed * total_amount / total_duration`), explains dust accumulation until
+  schedule completion, includes a worked example (99-token / 100-second
+  schedule), and adds integrator notes. Linked from the `vested_amount` source
+  comment.
+
+- contracts/vesting/src/lib.rs: inline `// Note:` comment in `vested_amount()`
+  (#96). Points to the README "Rounding behavior" section and explains that the
+  fractional remainder (dust) is released only when `elapsed >= total_duration`.
+
+### Added
+
+- contracts/multisig: `is_executable(env, proposal_id) -> bool` read-only view (#304). Returns `true` when a proposal is `Pending` and `confirmation_count >= threshold`. No write footprint. New tests: `test_is_executable_false_below_threshold`, `test_is_executable_true_at_threshold`, `test_is_executable_false_after_execute`.
+
+### Added
+
+- contracts/multisig: `get_confirmations(env, proposal_id) -> Vec<Address>` read-only view (#305). Returns all owner addresses that have confirmed a proposal. No write footprint. New tests: `test_get_confirmations_empty`, `test_get_confirmations_subset`, `test_get_confirmations_after_revoke`.
+
+### Added
+
+- contracts/multisig: `is_executable(env, proposal_id) -> bool` read-only view (#304). Returns `true` when a proposal is `Pending` and `confirmation_count >= threshold`. No write footprint. New tests: `test_is_executable_false_below_threshold`, `test_is_executable_true_at_threshold`, `test_is_executable_false_after_execute`.
+
+### Added — 2026-12-17
+
+- contracts/vesting: `get_unvested_amount(env, schedule_id: u64) -> i128`
+  (#307). Read-only view returning the tokens still locked for a schedule at
+  the current ledger timestamp: `total_amount - vested_amount(now)`, clamped
+  at 0. Complements `get_claimable()` so clients no longer compute the
+  difference themselves. Returns 0 once the schedule is fully vested,
+  including for `Completed` schedules. Does not write storage or extend any
+  TTL. Panics with `VestingError::ScheduleNotFound` for unknown IDs, matching
+  the other schedule getters. New tests in `contracts/vesting/src/lib.rs`:
+  `test_get_unvested_amount_before_cliff_is_total`,
+  `test_get_unvested_amount_midpoint`,
+  `test_get_unvested_amount_zero_after_full_duration`,
+  `test_get_unvested_amount_zero_for_completed_schedule`,
+  `test_get_unvested_amount_missing_schedule_panics`.
+
+### Fixed — 2026-12-18
+
+- backend/src/routes/vesting.js: map live schedule response to documented
+  camelCase shape (#505). The live branch of `GET /api/vesting/schedule/:id`
+  now translates snake_case contract fields (`total_amount`, `claimed_amount`,
+  `start_time`, `cliff_duration`, `total_duration`) to their documented
+  camelCase equivalents and serialises both amount fields with `.toString()`
+  so large i128 values survive JSON. The stub branch now returns the same full
+  key set (`beneficiary`, `token`, `totalAmount`, `claimedAmount`, `startTime`,
+  `cliffDuration`, `totalDuration`, `status`, `note`) with zeroed amounts and
+  status Active, so a client written against VestingSchedule parses both
+  branches without branching on the response shape. Tests added in
+  vesting.test.js assert the stub key set, that amounts are strings, that no
+  raw snake_case keys appear, and that the live branch maps correctly.
+  Closes #505.
+
+### Added — 2026-10-16
+
+- contracts/vesting/README.md: "Rounding behavior" section (#96). Documents
+  that `vested_amount` uses integer (floor) division
+  (`elapsed * total_amount / total_duration`), explains dust accumulation until
+  schedule completion, includes a worked example (99-token / 100-second
+  schedule), and adds integrator notes. Linked from the `vested_amount` source
+  comment.
+
+- contracts/vesting/src/lib.rs: inline `// Note:` comment in `vested_amount()`
+  (#96). Points to the README "Rounding behavior" section and explains that the
+  fractional remainder (dust) is released only when `elapsed >= total_duration`.
+
+### Added — 2026-12-18
+
+- backend/src/services/stellar.js: `buildUnsignedTransaction({ contractId, method, args, sourcePublicKey })` (#506). Loads the account via the public key, builds the contract call operation, runs a preflight simulation to obtain Soroban data for fee estimation, attaches that data with `SorobanRpc.assembleTransaction`, and returns the base64 XDR of the built-but-unsigned envelope. The function never signs anything and never reads a secret key.
+
+- backend/src/routes/vesting.js: `POST /api/vesting/claim` now accepts an optional `sourceAccount` public key in the request body (#506). When `sourceAccount` is present and `VESTING_CONTRACT_ID` is set, the route calls `buildUnsignedTransaction` with `method: 'claim'` and the encoded `schedule_id` argument and returns `unsignedTransactionXdr` inside `data`. Without `sourceAccount` the response shape is unchanged so existing clients are unaffected. A simulation failure surfaces as a 500 through the central error handler. Closes #506.
+
+### Added — 2026-10-17
+
+- docs/api.md: complete REST API reference (#324). Documents all 28 backend
+  endpoints across the health, vesting, token, and multisig routers, including
+  request parameters and bodies, success and error response shapes, HTTP status
+  codes, contract ID resolution rules, rate limiting, and one runnable curl
+  example per endpoint. README links to the reference from its backend API
+  section and repository layout.
+
+### Docs — 2026-10-17
+
+- contracts/token: clarified that `burn()` does not check an allowance (#319).
+  `burn(from, amount)` only requires `from.require_auth()` — the holder burns
+  their own tokens directly, so no prior `approve()` is needed and no allowance
+  is read or decremented. This intentionally differs from ERC-20 `burnFrom`,
+  which spends an allowance. Added a `///` doc comment on `burn()` in
+  `contracts/token/src/lib.rs`, an explicit "no allowance required" note in the
+  `burn` section of `contracts/token/README.md`, matching notes in the token
+  roles table, the root README function table, and
+  `docs/security-model.md`. Behaviour is unchanged; documentation only.
 
 ### Added — 2026-10-16
 

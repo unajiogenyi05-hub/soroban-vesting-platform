@@ -24,8 +24,13 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/health",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "health"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
             },
             "description": "Returns the current health status of the backend service, including network and RPC connectivity information."
           },
@@ -37,15 +42,23 @@
                 "header": [],
                 "url": {
                   "raw": "{{baseUrl}}/api/health",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "health"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "health"
+                  ]
                 }
               },
               "status": "OK",
               "code": 200,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
               "body": "{\n  \"status\": \"ok\",\n  \"timestamp\": \"2024-01-15T12:00:00.000Z\",\n  \"network\": \"testnet\",\n  \"rpc\": \"https://soroban-testnet.stellar.org\"\n}"
             }
@@ -58,8 +71,14 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/health/ready",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "health", "ready"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health",
+                "ready"
+              ]
             },
             "description": "Readiness probe. Returns 200 when at least one contract ID environment variable is configured; returns 503 when none are set."
           },
@@ -71,17 +90,26 @@
                 "header": [],
                 "url": {
                   "raw": "{{baseUrl}}/api/health/ready",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "health", "ready"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "health",
+                    "ready"
+                  ]
                 }
               },
               "status": "OK",
               "code": 200,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"ready\": true,\n  \"contracts\": {\n    \"vesting\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\",\n    \"token\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n    \"multisig\": null\n  }\n}"
+              "body": "{\n  \"ready\": true,\n  \"contracts\": {\n    \"vesting\": true,\n    \"token\": true,\n    \"multisig\": false\n  }\n}"
             },
             {
               "name": "503 Not Ready",
@@ -90,17 +118,26 @@
                 "header": [],
                 "url": {
                   "raw": "{{baseUrl}}/api/health/ready",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "health", "ready"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "health",
+                    "ready"
+                  ]
                 }
               },
               "status": "Service Unavailable",
               "code": 503,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"ready\": false,\n  \"contracts\": {\n    \"vesting\": null,\n    \"token\": null,\n    \"multisig\": null\n  }\n}"
+              "body": "{\n  \"ready\": false,\n  \"contracts\": {\n    \"vesting\": false,\n    \"token\": false,\n    \"multisig\": false\n  }\n}"
             }
           ]
         }
@@ -115,21 +152,32 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\",\n  \"from\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n  \"beneficiary\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n  \"tokenAddress\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n  \"totalAmount\": \"1000000000\",\n  \"startTime\": 1700000000,\n  \"cliffDuration\": 31536000,\n  \"totalDuration\": 126144000,\n  \"signerKey\": \"SCZANGBA5EBER4LHTQS4FEQP5DRCA64OPJAGQBUHP652V2DPSQB2WVIT\"\n}",
+              "raw": "{\n  \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\",\n  \"from\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n  \"beneficiary\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n  \"tokenAddress\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n  \"totalAmount\": \"1000000000\",\n  \"startTime\": 1700000000,\n  \"cliffDuration\": 31536000,\n  \"totalDuration\": 126144000\n}",
               "options": {
-                "raw": { "language": "json" }
+                "raw": {
+                  "language": "json"
+                }
               }
             },
             "url": {
               "raw": "{{baseUrl}}/api/vesting/schedule",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "vesting", "schedule"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "vesting",
+                "schedule"
+              ]
             },
-            "description": "Create a new vesting schedule. `contractId`, `startTime`, `cliffDuration`, and `signerKey` are optional. Amounts are in the token's smallest unit (stroops for 7-decimal tokens)."
+            "description": "Create a new vesting schedule. `contractId`, `startTime`, and `cliffDuration` are optional. Amounts are in the token's smallest unit (stroops for 7-decimal tokens)."
           },
           "response": [
             {
@@ -137,26 +185,42 @@
               "originalRequest": {
                 "method": "POST",
                 "header": [
-                  { "key": "Content-Type", "value": "application/json" }
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
                 ],
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\",\n  \"from\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n  \"beneficiary\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n  \"tokenAddress\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n  \"totalAmount\": \"1000000000\",\n  \"startTime\": 1700000000,\n  \"cliffDuration\": 31536000,\n  \"totalDuration\": 126144000\n}",
-                  "options": { "raw": { "language": "json" } }
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 },
                 "url": {
                   "raw": "{{baseUrl}}/api/vesting/schedule",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "vesting", "schedule"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "vesting",
+                    "schedule"
+                  ]
                 }
               },
               "status": "Accepted",
               "code": 202,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Vesting schedule created\",\n  \"data\": {\n    \"scheduleId\": 1,\n    \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\",\n    \"note\": \"stub — set VESTING_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"message\": \"Schedule creation queued. Sign and submit the transaction.\",\n  \"data\": {\n    \"scheduleId\": 1,\n    \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\",\n    \"note\": \"stub \\u2014 set VESTING_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
             }
           ]
         },
@@ -167,8 +231,15 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/vesting/schedule/1?contractId=CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "vesting", "schedule", "1"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "vesting",
+                "schedule",
+                "1"
+              ],
               "query": [
                 {
                   "key": "contractId",
@@ -187,17 +258,27 @@
                 "header": [],
                 "url": {
                   "raw": "{{baseUrl}}/api/vesting/schedule/1",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "vesting", "schedule", "1"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "vesting",
+                    "schedule",
+                    "1"
+                  ]
                 }
               },
               "status": "OK",
               "code": 200,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\",\n    \"note\": \"stub — set VESTING_CONTRACT_ID for live data\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\",\n    \"note\": \"stub \u2014 set VESTING_CONTRACT_ID for live data\"\n  }\n}"
             }
           ]
         },
@@ -208,8 +289,15 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/vesting/claimable/1?contractId=CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "vesting", "claimable", "1"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "vesting",
+                "claimable",
+                "1"
+              ],
               "query": [
                 {
                   "key": "contractId",
@@ -228,17 +316,27 @@
                 "header": [],
                 "url": {
                   "raw": "{{baseUrl}}/api/vesting/claimable/1",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "vesting", "claimable", "1"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "vesting",
+                    "claimable",
+                    "1"
+                  ]
                 }
               },
               "status": "OK",
               "code": 200,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"scheduleId\": 1,\n    \"claimableAmount\": \"250000000\",\n    \"note\": \"stub — set VESTING_CONTRACT_ID for live data\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"scheduleId\": 1,\n    \"claimableAmount\": \"250000000\",\n    \"note\": \"stub \u2014 set VESTING_CONTRACT_ID for live data\"\n  }\n}"
             }
           ]
         },
@@ -247,19 +345,30 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\",\n  \"scheduleId\": 1,\n  \"beneficiary\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\"\n}",
               "options": {
-                "raw": { "language": "json" }
+                "raw": {
+                  "language": "json"
+                }
               }
             },
             "url": {
               "raw": "{{baseUrl}}/api/vesting/claim",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "vesting", "claim"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "vesting",
+                "claim"
+              ]
             },
             "description": "Claim all currently vested and unclaimed tokens for the given schedule. The beneficiary must authorise this call."
           },
@@ -269,26 +378,42 @@
               "originalRequest": {
                 "method": "POST",
                 "header": [
-                  { "key": "Content-Type", "value": "application/json" }
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
                 ],
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"scheduleId\": 1,\n  \"beneficiary\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\"\n}",
-                  "options": { "raw": { "language": "json" } }
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 },
                 "url": {
                   "raw": "{{baseUrl}}/api/vesting/claim",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "vesting", "claim"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "vesting",
+                    "claim"
+                  ]
                 }
               },
               "status": "Accepted",
               "code": 202,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Claim submitted\",\n  \"data\": {\n    \"scheduleId\": 1,\n    \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\",\n    \"note\": \"stub — set VESTING_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"message\": \"Claim transaction ready for signing.\",\n  \"data\": {\n    \"scheduleId\": 1,\n    \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\",\n    \"note\": \"stub \\u2014 set VESTING_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
             }
           ]
         },
@@ -297,21 +422,32 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\",\n  \"scheduleId\": 1,\n  \"recipient\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n  \"adminKey\": \"SCZANGBA5EBER4LHTQS4FEQP5DRCA64OPJAGQBUHP652V2DPSQB2WVIT\"\n}",
+              "raw": "{\n  \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\",\n  \"scheduleId\": 1,\n  \"recipient\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\"\n}",
               "options": {
-                "raw": { "language": "json" }
+                "raw": {
+                  "language": "json"
+                }
               }
             },
             "url": {
               "raw": "{{baseUrl}}/api/vesting/revoke",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "vesting", "revoke"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "vesting",
+                "revoke"
+              ]
             },
-            "description": "Revoke an active vesting schedule. Unvested tokens are transferred to `recipient`. Requires admin authorisation. `contractId` and `adminKey` are optional."
+            "description": "Revoke an active vesting schedule. Unvested tokens are transferred to `recipient`. Requires admin authorisation. `contractId` is optional."
           },
           "response": [
             {
@@ -319,26 +455,42 @@
               "originalRequest": {
                 "method": "POST",
                 "header": [
-                  { "key": "Content-Type", "value": "application/json" }
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
                 ],
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"scheduleId\": 1,\n  \"recipient\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\"\n}",
-                  "options": { "raw": { "language": "json" } }
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 },
                 "url": {
                   "raw": "{{baseUrl}}/api/vesting/revoke",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "vesting", "revoke"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "vesting",
+                    "revoke"
+                  ]
                 }
               },
               "status": "Accepted",
               "code": 202,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Schedule revoked\",\n  \"data\": {\n    \"scheduleId\": 1,\n    \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\",\n    \"note\": \"stub — set VESTING_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"message\": \"Revoke transaction ready for signing.\",\n  \"data\": {\n    \"scheduleId\": 1,\n    \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\",\n    \"note\": \"stub \\u2014 set VESTING_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
             }
           ]
         },
@@ -347,19 +499,30 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\"\n}",
               "options": {
-                "raw": { "language": "json" }
+                "raw": {
+                  "language": "json"
+                }
               }
             },
             "url": {
               "raw": "{{baseUrl}}/api/vesting/pause",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "vesting", "pause"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "vesting",
+                "pause"
+              ]
             },
             "description": "Pause the vesting contract. Blocks `create_schedule` and `claim`. Requires admin authorisation. `contractId` is optional."
           },
@@ -369,26 +532,42 @@
               "originalRequest": {
                 "method": "POST",
                 "header": [
-                  { "key": "Content-Type", "value": "application/json" }
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
                 ],
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
-                  "options": { "raw": { "language": "json" } }
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 },
                 "url": {
                   "raw": "{{baseUrl}}/api/vesting/pause",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "vesting", "pause"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "vesting",
+                    "pause"
+                  ]
                 }
               },
               "status": "Accepted",
               "code": 202,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Vesting contract paused\"\n}"
+              "body": "{\n  \"success\": true,\n  \"message\": \"Pause transaction ready.\"\n}"
             }
           ]
         },
@@ -397,19 +576,30 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\"\n}",
               "options": {
-                "raw": { "language": "json" }
+                "raw": {
+                  "language": "json"
+                }
               }
             },
             "url": {
               "raw": "{{baseUrl}}/api/vesting/unpause",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "vesting", "unpause"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "vesting",
+                "unpause"
+              ]
             },
             "description": "Unpause the vesting contract, restoring `create_schedule` and `claim`. Requires admin authorisation. `contractId` is optional."
           },
@@ -419,24 +609,40 @@
               "originalRequest": {
                 "method": "POST",
                 "header": [
-                  { "key": "Content-Type", "value": "application/json" }
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
                 ],
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
-                  "options": { "raw": { "language": "json" } }
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 },
                 "url": {
                   "raw": "{{baseUrl}}/api/vesting/unpause",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "vesting", "unpause"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "vesting",
+                    "unpause"
+                  ]
                 }
               },
               "status": "Accepted",
               "code": 202,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
               "body": "{\n  \"success\": true,\n  \"message\": \"Vesting contract unpaused\"\n}"
             }
@@ -449,7 +655,9 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/vesting/beneficiary/GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2?contractId=CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF",
-              "host": ["{{baseUrl}}"],
+              "host": [
+                "{{baseUrl}}"
+              ],
               "path": [
                 "api",
                 "vesting",
@@ -474,7 +682,9 @@
                 "header": [],
                 "url": {
                   "raw": "{{baseUrl}}/api/vesting/beneficiary/GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2",
-                  "host": ["{{baseUrl}}"],
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
                   "path": [
                     "api",
                     "vesting",
@@ -487,7 +697,10 @@
               "code": 200,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
               "body": "{\n  \"success\": true,\n  \"data\": {\n    \"beneficiary\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n    \"scheduleIds\": [1, 2, 3],\n    \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\"\n  }\n}"
             }
@@ -500,8 +713,14 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/vesting/count?contractId=CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "vesting", "count"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "vesting",
+                "count"
+              ],
               "query": [
                 {
                   "key": "contractId",
@@ -520,15 +739,24 @@
                 "header": [],
                 "url": {
                   "raw": "{{baseUrl}}/api/vesting/count",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "vesting", "count"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "vesting",
+                    "count"
+                  ]
                 }
               },
               "status": "OK",
               "code": 200,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
               "body": "{\n  \"success\": true,\n  \"data\": {\n    \"count\": 42,\n    \"contractId\": \"CDBSJEAWCMVWQQDVPY6I7Y4TAHWXFLGE2MEYG2UIOC2A6SQMJ5V3NMJF\"\n  }\n}"
             }
@@ -547,8 +775,14 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/token/info?contractId=CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "token", "info"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "token",
+                "info"
+              ],
               "query": [
                 {
                   "key": "contractId",
@@ -567,17 +801,26 @@
                 "header": [],
                 "url": {
                   "raw": "{{baseUrl}}/api/token/info",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "token", "info"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "token",
+                    "info"
+                  ]
                 }
               },
               "status": "OK",
               "code": 200,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n    \"name\": \"My Token\",\n    \"symbol\": \"MTK\",\n    \"decimals\": 7,\n    \"totalSupply\": \"100000000000000\",\n    \"note\": \"stub — set TOKEN_CONTRACT_ID for live data\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n    \"name\": \"My Token\",\n    \"symbol\": \"MTK\",\n    \"decimals\": 7,\n    \"totalSupply\": \"100000000000000\",\n    \"note\": \"stub \u2014 set TOKEN_CONTRACT_ID for live data\"\n  }\n}"
             }
           ]
         },
@@ -588,7 +831,9 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/token/balance/GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2?contractId=CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH",
-              "host": ["{{baseUrl}}"],
+              "host": [
+                "{{baseUrl}}"
+              ],
               "path": [
                 "api",
                 "token",
@@ -613,7 +858,9 @@
                 "header": [],
                 "url": {
                   "raw": "{{baseUrl}}/api/token/balance/GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2",
-                  "host": ["{{baseUrl}}"],
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
                   "path": [
                     "api",
                     "token",
@@ -626,7 +873,10 @@
               "code": 200,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
               "body": "{\n  \"success\": true,\n  \"data\": {\n    \"address\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n    \"balance\": \"250000000\",\n    \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\"\n  }\n}"
             }
@@ -639,8 +889,14 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/token/allowance?owner=GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN&spender=GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2&contractId=CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "token", "allowance"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "token",
+                "allowance"
+              ],
               "query": [
                 {
                   "key": "owner",
@@ -669,11 +925,23 @@
                 "header": [],
                 "url": {
                   "raw": "{{baseUrl}}/api/token/allowance?owner=GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN&spender=GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "token", "allowance"],
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "token",
+                    "allowance"
+                  ],
                   "query": [
-                    { "key": "owner", "value": "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN" },
-                    { "key": "spender", "value": "GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2" }
+                    {
+                      "key": "owner",
+                      "value": "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN"
+                    },
+                    {
+                      "key": "spender",
+                      "value": "GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2"
+                    }
                   ]
                 }
               },
@@ -681,7 +949,10 @@
               "code": 200,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
               "body": "{\n  \"success\": true,\n  \"data\": {\n    \"owner\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n    \"spender\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n    \"allowance\": \"500000000\",\n    \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\"\n  }\n}"
             }
@@ -692,19 +963,30 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n  \"to\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n  \"amount\": \"10000000000\"\n}",
               "options": {
-                "raw": { "language": "json" }
+                "raw": {
+                  "language": "json"
+                }
               }
             },
             "url": {
               "raw": "{{baseUrl}}/api/token/mint",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "token", "mint"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "token",
+                "mint"
+              ]
             },
             "description": "Mint new tokens to a recipient address. Requires admin authorisation. `contractId` is optional."
           },
@@ -714,26 +996,42 @@
               "originalRequest": {
                 "method": "POST",
                 "header": [
-                  { "key": "Content-Type", "value": "application/json" }
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
                 ],
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"to\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n  \"amount\": \"10000000000\"\n}",
-                  "options": { "raw": { "language": "json" } }
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 },
                 "url": {
                   "raw": "{{baseUrl}}/api/token/mint",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "token", "mint"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "token",
+                    "mint"
+                  ]
                 }
               },
               "status": "Accepted",
               "code": 202,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Mint submitted\",\n  \"data\": {\n    \"to\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n    \"amount\": \"10000000000\",\n    \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n    \"note\": \"stub — set TOKEN_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"message\": \"Mint submitted\",\n  \"data\": {\n    \"to\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n    \"amount\": \"10000000000\",\n    \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n    \"note\": \"stub \u2014 set TOKEN_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
             }
           ]
         },
@@ -742,19 +1040,30 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n  \"from\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n  \"amount\": \"5000000000\"\n}",
               "options": {
-                "raw": { "language": "json" }
+                "raw": {
+                  "language": "json"
+                }
               }
             },
             "url": {
               "raw": "{{baseUrl}}/api/token/burn",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "token", "burn"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "token",
+                "burn"
+              ]
             },
             "description": "Burn tokens from an address. The `from` account must authorise this call. `contractId` is optional."
           },
@@ -764,26 +1073,42 @@
               "originalRequest": {
                 "method": "POST",
                 "header": [
-                  { "key": "Content-Type", "value": "application/json" }
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
                 ],
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"from\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n  \"amount\": \"5000000000\"\n}",
-                  "options": { "raw": { "language": "json" } }
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 },
                 "url": {
                   "raw": "{{baseUrl}}/api/token/burn",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "token", "burn"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "token",
+                    "burn"
+                  ]
                 }
               },
               "status": "Accepted",
               "code": 202,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Burn submitted\",\n  \"data\": {\n    \"from\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n    \"amount\": \"5000000000\",\n    \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n    \"note\": \"stub — set TOKEN_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"message\": \"Burn submitted\",\n  \"data\": {\n    \"from\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n    \"amount\": \"5000000000\",\n    \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n    \"note\": \"stub \u2014 set TOKEN_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
             }
           ]
         },
@@ -792,19 +1117,30 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n  \"from\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n  \"to\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n  \"amount\": \"100000000\"\n}",
               "options": {
-                "raw": { "language": "json" }
+                "raw": {
+                  "language": "json"
+                }
               }
             },
             "url": {
               "raw": "{{baseUrl}}/api/token/transfer",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "token", "transfer"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "token",
+                "transfer"
+              ]
             },
             "description": "Transfer tokens directly from one address to another. The `from` account must authorise this call. `contractId` is optional."
           },
@@ -814,26 +1150,42 @@
               "originalRequest": {
                 "method": "POST",
                 "header": [
-                  { "key": "Content-Type", "value": "application/json" }
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
                 ],
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"from\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n  \"to\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n  \"amount\": \"100000000\"\n}",
-                  "options": { "raw": { "language": "json" } }
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 },
                 "url": {
                   "raw": "{{baseUrl}}/api/token/transfer",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "token", "transfer"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "token",
+                    "transfer"
+                  ]
                 }
               },
               "status": "Accepted",
               "code": 202,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Transfer submitted\",\n  \"data\": {\n    \"from\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n    \"to\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n    \"amount\": \"100000000\",\n    \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n    \"note\": \"stub — set TOKEN_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"message\": \"Transfer submitted\",\n  \"data\": {\n    \"from\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n    \"to\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n    \"amount\": \"100000000\",\n    \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n    \"note\": \"stub \u2014 set TOKEN_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
             }
           ]
         },
@@ -842,19 +1194,30 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n  \"owner\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n  \"spender\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n  \"amount\": \"500000000\"\n}",
               "options": {
-                "raw": { "language": "json" }
+                "raw": {
+                  "language": "json"
+                }
               }
             },
             "url": {
               "raw": "{{baseUrl}}/api/token/approve",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "token", "approve"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "token",
+                "approve"
+              ]
             },
             "description": "Approve a spender to transfer up to `amount` tokens on behalf of the owner. Set `amount` to `0` to revoke an existing allowance. `contractId` is optional."
           },
@@ -864,26 +1227,42 @@
               "originalRequest": {
                 "method": "POST",
                 "header": [
-                  { "key": "Content-Type", "value": "application/json" }
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
                 ],
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"owner\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n  \"spender\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n  \"amount\": \"500000000\"\n}",
-                  "options": { "raw": { "language": "json" } }
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 },
                 "url": {
                   "raw": "{{baseUrl}}/api/token/approve",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "token", "approve"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "token",
+                    "approve"
+                  ]
                 }
               },
               "status": "Accepted",
               "code": 202,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Approve submitted\",\n  \"data\": {\n    \"owner\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n    \"spender\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n    \"amount\": \"500000000\",\n    \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n    \"note\": \"stub — set TOKEN_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"message\": \"Approve submitted\",\n  \"data\": {\n    \"owner\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n    \"spender\": \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n    \"amount\": \"500000000\",\n    \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\",\n    \"note\": \"stub \u2014 set TOKEN_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
             }
           ]
         },
@@ -892,19 +1271,30 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\"\n}",
               "options": {
-                "raw": { "language": "json" }
+                "raw": {
+                  "language": "json"
+                }
               }
             },
             "url": {
               "raw": "{{baseUrl}}/api/token/pause",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "token", "pause"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "token",
+                "pause"
+              ]
             },
             "description": "Pause the token contract. Blocks mint, burn, transfer, transfer_from, and approve. Requires admin authorisation. `contractId` is optional."
           },
@@ -914,24 +1304,40 @@
               "originalRequest": {
                 "method": "POST",
                 "header": [
-                  { "key": "Content-Type", "value": "application/json" }
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
                 ],
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
-                  "options": { "raw": { "language": "json" } }
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 },
                 "url": {
                   "raw": "{{baseUrl}}/api/token/pause",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "token", "pause"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "token",
+                    "pause"
+                  ]
                 }
               },
               "status": "Accepted",
               "code": 202,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
               "body": "{\n  \"success\": true,\n  \"message\": \"Token contract paused\"\n}"
             }
@@ -942,19 +1348,30 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"contractId\": \"CBFVQMSOIMRWLZGKY4MMBASEJLKBLGBIYWT76MH47M5B2ODRDT264KKH\"\n}",
               "options": {
-                "raw": { "language": "json" }
+                "raw": {
+                  "language": "json"
+                }
               }
             },
             "url": {
               "raw": "{{baseUrl}}/api/token/unpause",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "token", "unpause"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "token",
+                "unpause"
+              ]
             },
             "description": "Unpause the token contract, restoring all token operations. Requires admin authorisation. `contractId` is optional."
           },
@@ -964,24 +1381,40 @@
               "originalRequest": {
                 "method": "POST",
                 "header": [
-                  { "key": "Content-Type", "value": "application/json" }
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
                 ],
                 "body": {
                   "mode": "raw",
                   "raw": "{}",
-                  "options": { "raw": { "language": "json" } }
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 },
                 "url": {
                   "raw": "{{baseUrl}}/api/token/unpause",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "token", "unpause"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "token",
+                    "unpause"
+                  ]
                 }
               },
               "status": "Accepted",
               "code": 202,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
               "body": "{\n  \"success\": true,\n  \"message\": \"Token contract unpaused\"\n}"
             }
@@ -998,19 +1431,30 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n  \"proposer\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n  \"description\": \"Pause the vesting contract for emergency maintenance\"\n}",
               "options": {
-                "raw": { "language": "json" }
+                "raw": {
+                  "language": "json"
+                }
               }
             },
             "url": {
               "raw": "{{baseUrl}}/api/multisig/proposal",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "multisig", "proposal"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "multisig",
+                "proposal"
+              ]
             },
             "description": "Submit a new governance proposal. The `proposer` must be a registered multisig owner. `contractId` is optional."
           },
@@ -1020,26 +1464,42 @@
               "originalRequest": {
                 "method": "POST",
                 "header": [
-                  { "key": "Content-Type", "value": "application/json" }
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
                 ],
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"proposer\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n  \"description\": \"Pause the vesting contract for emergency maintenance\"\n}",
-                  "options": { "raw": { "language": "json" } }
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 },
                 "url": {
                   "raw": "{{baseUrl}}/api/multisig/proposal",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "multisig", "proposal"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "multisig",
+                    "proposal"
+                  ]
                 }
               },
               "status": "Accepted",
               "code": 202,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Proposal submitted\",\n  \"data\": {\n    \"proposalId\": 1,\n    \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n    \"note\": \"stub — set MULTISIG_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"message\": \"Proposal submitted\",\n  \"data\": {\n    \"proposalId\": 1,\n    \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n    \"note\": \"stub \u2014 set MULTISIG_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
             }
           ]
         },
@@ -1050,8 +1510,15 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/multisig/proposal/1?contractId=CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "multisig", "proposal", "1"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "multisig",
+                "proposal",
+                "1"
+              ],
               "query": [
                 {
                   "key": "contractId",
@@ -1070,17 +1537,27 @@
                 "header": [],
                 "url": {
                   "raw": "{{baseUrl}}/api/multisig/proposal/1",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "multisig", "proposal", "1"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "multisig",
+                    "proposal",
+                    "1"
+                  ]
                 }
               },
               "status": "OK",
               "code": 200,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n    \"note\": \"stub — set MULTISIG_CONTRACT_ID for live data\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n    \"note\": \"stub \u2014 set MULTISIG_CONTRACT_ID for live data\"\n  }\n}"
             }
           ]
         },
@@ -1089,19 +1566,30 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n  \"owner\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n  \"proposalId\": 1\n}",
               "options": {
-                "raw": { "language": "json" }
+                "raw": {
+                  "language": "json"
+                }
               }
             },
             "url": {
               "raw": "{{baseUrl}}/api/multisig/confirm",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "multisig", "confirm"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "multisig",
+                "confirm"
+              ]
             },
             "description": "Confirm a pending proposal. The `owner` must be a registered multisig owner. `contractId` is optional."
           },
@@ -1111,26 +1599,42 @@
               "originalRequest": {
                 "method": "POST",
                 "header": [
-                  { "key": "Content-Type", "value": "application/json" }
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
                 ],
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"owner\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n  \"proposalId\": 1\n}",
-                  "options": { "raw": { "language": "json" } }
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 },
                 "url": {
                   "raw": "{{baseUrl}}/api/multisig/confirm",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "multisig", "confirm"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "multisig",
+                    "confirm"
+                  ]
                 }
               },
               "status": "Accepted",
               "code": 202,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Confirmation submitted\",\n  \"data\": {\n    \"proposalId\": 1,\n    \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n    \"note\": \"stub — set MULTISIG_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"message\": \"Confirmation submitted\",\n  \"data\": {\n    \"proposalId\": 1,\n    \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n    \"note\": \"stub \u2014 set MULTISIG_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
             }
           ]
         },
@@ -1139,19 +1643,30 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n  \"owner\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n  \"proposalId\": 1\n}",
               "options": {
-                "raw": { "language": "json" }
+                "raw": {
+                  "language": "json"
+                }
               }
             },
             "url": {
               "raw": "{{baseUrl}}/api/multisig/revoke-confirm",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "multisig", "revoke-confirm"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "multisig",
+                "revoke-confirm"
+              ]
             },
             "description": "Revoke a previously submitted confirmation for a pending proposal. `contractId` is optional."
           },
@@ -1161,26 +1676,42 @@
               "originalRequest": {
                 "method": "POST",
                 "header": [
-                  { "key": "Content-Type", "value": "application/json" }
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
                 ],
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"owner\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n  \"proposalId\": 1\n}",
-                  "options": { "raw": { "language": "json" } }
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 },
                 "url": {
                   "raw": "{{baseUrl}}/api/multisig/revoke-confirm",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "multisig", "revoke-confirm"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "multisig",
+                    "revoke-confirm"
+                  ]
                 }
               },
               "status": "Accepted",
               "code": 202,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Confirmation revoked\",\n  \"data\": {\n    \"proposalId\": 1,\n    \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n    \"note\": \"stub — set MULTISIG_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"message\": \"Confirmation revoked\",\n  \"data\": {\n    \"proposalId\": 1,\n    \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n    \"note\": \"stub \u2014 set MULTISIG_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
             }
           ]
         },
@@ -1189,21 +1720,32 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n  \"proposalId\": 1\n}",
               "options": {
-                "raw": { "language": "json" }
+                "raw": {
+                  "language": "json"
+                }
               }
             },
             "url": {
               "raw": "{{baseUrl}}/api/multisig/execute",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "multisig", "execute"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "multisig",
+                "execute"
+              ]
             },
-            "description": "Execute a proposal once the confirmation threshold is met. This call is permissionless — anyone can trigger execution once enough owners have confirmed. `contractId` is optional."
+            "description": "Execute a proposal once the confirmation threshold is met. This call is permissionless \u2014 anyone can trigger execution once enough owners have confirmed. `contractId` is optional."
           },
           "response": [
             {
@@ -1211,26 +1753,42 @@
               "originalRequest": {
                 "method": "POST",
                 "header": [
-                  { "key": "Content-Type", "value": "application/json" }
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
                 ],
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"proposalId\": 1\n}",
-                  "options": { "raw": { "language": "json" } }
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 },
                 "url": {
                   "raw": "{{baseUrl}}/api/multisig/execute",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "multisig", "execute"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "multisig",
+                    "execute"
+                  ]
                 }
               },
               "status": "Accepted",
               "code": 202,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Proposal executed\",\n  \"data\": {\n    \"proposalId\": 1,\n    \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n    \"note\": \"stub — set MULTISIG_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"message\": \"Proposal executed\",\n  \"data\": {\n    \"proposalId\": 1,\n    \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n    \"note\": \"stub \u2014 set MULTISIG_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
             }
           ]
         },
@@ -1239,19 +1797,30 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n  \"caller\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n  \"proposalId\": 1\n}",
               "options": {
-                "raw": { "language": "json" }
+                "raw": {
+                  "language": "json"
+                }
               }
             },
             "url": {
               "raw": "{{baseUrl}}/api/multisig/cancel",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "multisig", "cancel"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "multisig",
+                "cancel"
+              ]
             },
             "description": "Cancel a pending proposal. Only the original proposer can cancel. `contractId` is optional."
           },
@@ -1261,26 +1830,42 @@
               "originalRequest": {
                 "method": "POST",
                 "header": [
-                  { "key": "Content-Type", "value": "application/json" }
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
                 ],
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"caller\": \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n  \"proposalId\": 1\n}",
-                  "options": { "raw": { "language": "json" } }
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
                 },
                 "url": {
                   "raw": "{{baseUrl}}/api/multisig/cancel",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "multisig", "cancel"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "multisig",
+                    "cancel"
+                  ]
                 }
               },
               "status": "Accepted",
               "code": 202,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Proposal cancelled\",\n  \"data\": {\n    \"proposalId\": 1,\n    \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n    \"note\": \"stub — set MULTISIG_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"message\": \"Proposal cancelled\",\n  \"data\": {\n    \"proposalId\": 1,\n    \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\",\n    \"note\": \"stub \u2014 set MULTISIG_CONTRACT_ID and SOURCE_SECRET_KEY for live data\"\n  }\n}"
             }
           ]
         },
@@ -1291,8 +1876,14 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/multisig/owners?contractId=CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "multisig", "owners"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "multisig",
+                "owners"
+              ],
               "query": [
                 {
                   "key": "contractId",
@@ -1311,15 +1902,24 @@
                 "header": [],
                 "url": {
                   "raw": "{{baseUrl}}/api/multisig/owners",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "multisig", "owners"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "multisig",
+                    "owners"
+                  ]
                 }
               },
               "status": "OK",
               "code": 200,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
               "body": "{\n  \"success\": true,\n  \"data\": {\n    \"owners\": [\n      \"GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN\",\n      \"GBND2BWIYMZQ2V3AEPJXAYDNZGRK7BZEMLVNM5HDGQIM3RZBR7MBKR2\",\n      \"GC4VXPNBFNYGNGFJKLHGBCNQEXGZXQVZUVFNKXIIJBJDM6IQPYOAHPKL\"\n    ],\n    \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\"\n  }\n}"
             }
@@ -1332,8 +1932,14 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/multisig/threshold?contractId=CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "multisig", "threshold"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "multisig",
+                "threshold"
+              ],
               "query": [
                 {
                   "key": "contractId",
@@ -1352,15 +1958,24 @@
                 "header": [],
                 "url": {
                   "raw": "{{baseUrl}}/api/multisig/threshold",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "multisig", "threshold"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "multisig",
+                    "threshold"
+                  ]
                 }
               },
               "status": "OK",
               "code": 200,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
               "body": "{\n  \"success\": true,\n  \"data\": {\n    \"threshold\": 2,\n    \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\"\n  }\n}"
             }
@@ -1373,8 +1988,14 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/multisig/count?contractId=CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "multisig", "count"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "multisig",
+                "count"
+              ],
               "query": [
                 {
                   "key": "contractId",
@@ -1393,15 +2014,24 @@
                 "header": [],
                 "url": {
                   "raw": "{{baseUrl}}/api/multisig/count",
-                  "host": ["{{baseUrl}}"],
-                  "path": ["api", "multisig", "count"]
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "multisig",
+                    "count"
+                  ]
                 }
               },
               "status": "OK",
               "code": 200,
               "_postman_previewlanguage": "json",
               "header": [
-                { "key": "Content-Type", "value": "application/json" }
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
               ],
               "body": "{\n  \"success\": true,\n  \"data\": {\n    \"count\": 7,\n    \"contractId\": \"CCXMGCXNPZJNFWZK7JVZQKZ5HNZWDJ2QBQMZXYRQ6B2ZF5D2XJXQJMA\"\n  }\n}"
             }
