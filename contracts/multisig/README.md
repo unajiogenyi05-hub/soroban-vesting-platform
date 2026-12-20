@@ -128,7 +128,7 @@ Authorization: none (permissionless).
 - `"invalid threshold"` — `UpdateThreshold` with 0 or > owner count
 
 **Events:**
-- `("executed",)` → `proposal_id: u64`
+- `("executed",)` → `(proposal_id: u64, proposer: Address)`
 - `("ownerAdd",)` → `new_owner: Address` (if `AddOwner`)
 - `("ownerRm",)` → `owner: Address` (if `RemoveOwner`)
 
@@ -146,7 +146,7 @@ Authorization: `caller` (must be an owner and the proposer).
 - `"only proposer can cancel"` — `caller` is not the proposer
 - `"not an owner"` — `caller` is not in the owner set
 
-**Events:** `("cancelled",)` → `proposal_id: u64`
+**Events:** `("cancelled",)` → `(proposal_id: u64, caller: Address)`
 
 ---
 
@@ -229,6 +229,25 @@ Read-only — does not extend TTL or write any storage.
 
 ---
 
+### `get_proposals_paginated(env, offset: u64, limit: u64) -> Vec<ProposalData>`
+
+Returns a page of proposals by zero-based `offset` and `limit`.
+
+Proposal IDs run from 1 to `proposal_count()` inclusive. `offset` is
+zero-based: `offset = 0, limit = 10` returns proposals with IDs 1–10;
+`offset = 10, limit = 10` returns proposals 11–20.
+
+| Condition | Behaviour |
+|-----------|-----------|
+| `offset >= proposal_count()` | Empty `Vec` returned |
+| `limit == 0` | Empty `Vec` returned |
+| `offset + limit > proposal_count()` | Truncated to the last existing proposal |
+| Archived persistent entry | Silently skipped (no panic) |
+
+Read-only — does not extend TTL or write any storage.
+
+---
+
 ### `extend_ttl(env)`
 
 Permissionless. Extends the contract instance TTL to `INSTANCE_BUMP_LEDGERS`
@@ -273,13 +292,16 @@ See [docs/ttl.md](../../docs/ttl.md).
 
 ## Events
 
+See [docs/events.md](../../docs/events.md) for every event across all three
+contracts, plus how to filter them with Soroban RPC `getEvents`.
+
 | Topic | Data | Emitted by |
 |-------|------|-----------|
 | `("submitted",)` | `(id, proposer)` | `submit` |
 | `("confirmed",)` | `(proposal_id, owner, confirmation_count)` | `confirm` |
 | `("revoked",)` | `(proposal_id, owner)` | `revoke_confirmation` |
-| `("executed",)` | `proposal_id` | `execute` |
-| `("cancelled",)` | `proposal_id` | `cancel` |
+| `("executed",)` | `(proposal_id, proposer)` | `execute` |
+| `("cancelled",)` | `(proposal_id, caller)` | `cancel` |
 | `("ownerAdd",)` | `new_owner` | `execute` (AddOwner action) |
 | `("ownerRm",)` | `owner` | `execute` (RemoveOwner action) |
 
@@ -390,3 +412,10 @@ function(s) that may produce it, and the condition that triggers it.
 | `target` | `Address` |
 | `function` | `Symbol` |
 | `args` | `Vec<Val>` |
+
+---
+
+## Error Reference
+
+See [docs/error-reference.md](../../docs/error-reference.md) for a consolidated
+table of every panic and typed error across all three contracts.

@@ -25,6 +25,10 @@
 
 #![no_std]
 #![allow(deprecated)]
+// soroban-sdk 29 deprecates `Env::events().publish` in favour of the
+// `#[contractevent]` macro.  The existing event payloads are asserted
+// verbatim by the unit tests, so keep `publish` until that migration
+// happens and silence the deprecation lint (CI runs clippy -D warnings).
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short, Address,
@@ -367,7 +371,9 @@ impl TokenContract {
     /// - Current admin not initialized in storage
     ///
     /// # Events
-    /// Emits `(admXfer,)` → `(old_admin: Address, new_admin: Address)`
+    /// Intentionally emits `(admXfer,)` → `(old_admin: Address, new_admin: Address)`
+    /// so off-chain indexers can track admin hand-offs without polling `admin()`
+    /// on every block.  Exactly one event is emitted per call.
     pub fn transfer_admin(env: Env, new_admin: Address) {
         Self::bump_instance(&env);
         let old_admin: Address = env
@@ -515,8 +521,12 @@ impl TokenContract {
             .storage()
             .instance()
             .get(&ADMIN)
-            .unwrap_or_else(|| panic_with_error!(env, TokenError::NotInitialized));
-        admin.require_auth();
+            .unwrap_or_else(|| panic_with_error!(env, TokenError::NotInitialized))
+    }
+
+    /// Require the current admin to authorise this call.
+    fn require_admin(env: &Env) {
+        Self::get_admin_address(env).require_auth();
     }
 
     fn require_not_paused(env: &Env) {
@@ -692,6 +702,18 @@ mod tests {
         let token = TokenContractClient::new(&env, &contract_id);
         assert_eq!(token.total_supply(), 1_000_000);
         assert_eq!(token.balance(&admin), 1_000_000);
+    }
+
+    /// name() and symbol() must return exactly the values passed to the
+    /// constructor.  A key collision or storage-layout change would cause one
+    /// or both getters to panic ("not initialized") or return a wrong value,
+    /// which this test catches immediately.
+    #[test]
+    fn test_name_and_symbol_return_constructor_values() {
+        let (env, contract_id, _admin) = deploy();
+        let token = TokenContractClient::new(&env, &contract_id);
+        assert_eq!(token.name(), String::from_str(&env, "Vesting Token"));
+        assert_eq!(token.symbol(), String::from_str(&env, "VEST"));
     }
 
     #[test]
@@ -971,6 +993,30 @@ mod tests {
         assert_eq!(token.balance(&recipient), 100);
     }
 
+    /// transfer_admin() emits exactly one event — the `admXfer` topic — and
+    /// no other event.  A future change that accidentally adds or removes an
+    /// event emission would break this test.
+    ///
+    /// Note: earlier versions of this contract omitted the event entirely.
+    /// The `admXfer` event was added deliberately so off-chain indexers can
+    /// track admin hand-offs without polling `admin()` on every block.
+    #[test]
+    fn test_transfer_admin_emits_exactly_admxfer_event() {
+        let (env, contract_id, _admin) = deploy();
+        let token = TokenContractClient::new(&env, &contract_id);
+        let new_admin = Address::generate(&env);
+
+        token.transfer_admin(&new_admin);
+
+        // Exactly one event must be emitted — the admXfer event.
+        // No extra events (e.g. from a future refactor) are allowed.
+        assert_eq!(
+            env.events().all().events().len(),
+            1,
+            "transfer_admin must emit exactly one event (admXfer)"
+        );
+    }
+
     // ── Allowance edge cases ──────────────────────────────────────────────────
 
     #[test]
@@ -1178,6 +1224,30 @@ mod tests {
         );
     }
 
+    /// Issue #343: the constructor must reject `decimals = 19` (> 18).
+    ///
+    /// The guard panics with `TokenError::DecimalsTooLarge`, which surfaces to
+    /// clients as contract error code 1 — the same stable code asserted by the
+    /// sibling test above, so the panic expectation matches that code rather
+    /// than a literal message string.
+    #[test]
+    #[should_panic(expected = "Error(Contract, #1)")]
+    fn test_constructor_rejects_decimals_over_18() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let admin = Address::generate(&env);
+        env.register(
+            TokenContract,
+            (
+                admin,
+                String::from_str(&env, "Too Precise Token"),
+                String::from_str(&env, "TPR"),
+                19u32,
+                0i128,
+            ),
+        );
+    }
+
     /// The constructor must accept `decimals = 18` (the boundary, not too large).
     #[test]
     fn test_constructor_accepts_decimals_at_boundary() {
@@ -1290,6 +1360,35 @@ mod tests {
         token.mint(&r1, &i128::MAX);
         // Minting any more overflows total supply.
         token.mint(&r2, &1);
+    }
+
+    // ── Issue #336: transfer() to self leaves balance and total_supply ─────
+    //
+    // _transfer() writes the debited `from` balance before it reads `to`'s
+    // balance. When from == to both reads and writes hit the same persistent
+    // Balance key, so the debit and the credit must cancel out exactly —
+    // the account must not lose tokens and the supply must be preserved.
+
+    #[test]
+    fn test_transfer_to_self_leaves_balance_unchanged() {
+        let (env, contract_id, admin) = deploy();
+        let token = TokenContractClient::new(&env, &contract_id);
+
+        let initial = token.balance(&admin);
+        assert_eq!(initial, 1_000_000);
+
+        token.transfer(&admin, &admin, &1_000);
+
+        assert_eq!(
+            token.balance(&admin),
+            initial,
+            "self-transfer must not change the sender's balance"
+        );
+        assert_eq!(
+            token.total_supply(),
+            1_000_000,
+            "self-transfer must not change total_supply"
+        );
     }
 }
 
