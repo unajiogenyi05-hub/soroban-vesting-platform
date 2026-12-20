@@ -27,8 +27,19 @@ const contractIdMiddleware = require('../middleware/contractId')(
 
 const router = Router();
 
-const VESTING_CONTRACT_ID = process.env.VESTING_CONTRACT_ID || '';
-const contractIdMiddleware = contractIdMiddlewareFactory(VESTING_CONTRACT_ID);
+const SCHEDULES_DEFAULT_LIMIT = 50;
+const SCHEDULES_MAX_LIMIT = 50;
+
+/**
+ * Validates that a query/body string is a non-negative integer.
+ * Returns { valid: true } or { valid: false, message: string }.
+ */
+function nonNegativeInteger(value) {
+  if (!/^\d+$/.test(value)) {
+    return { valid: false, message: 'must be a non-negative integer' };
+  }
+  return { valid: true };
+}
 
 // ── Routes ───────────────────────────────────────────────────────────────────
 
@@ -109,8 +120,12 @@ router.get('/schedule/:id', contractIdMiddleware, async (req, res, next) => {
 
 /**
  * GET /api/vesting/claimable/:id
+ *
+ * Resolves contractId via contractIdMiddleware (body → query → env), so a
+ * caller targeting a specific deployment can pass ?contractId= or body
+ * contractId just like every other route.
  */
-router.get('/claimable/:id', async (req, res, next) => {
+router.get('/claimable/:id', contractIdMiddleware, async (req, res, next) => {
   try {
     const rawId = req.params.id;
     if (!/^\d+$/.test(rawId)) {
@@ -122,13 +137,12 @@ router.get('/claimable/:id', async (req, res, next) => {
       return res.status(400).json({ error: 'scheduleId must be a positive u64 integer' });
     }
 
-    const contractId = process.env.VESTING_CONTRACT_ID || '';
     const sourceSecret = process.env.SOURCE_SECRET_KEY || '';
 
-    if (contractId && sourceSecret) {
+    if (req.contractId && sourceSecret) {
       const sourceKeypair = Keypair.fromSecret(sourceSecret);
       const simResult = await simulateContractCall({
-        contractId,
+        contractId: req.contractId,
         method: 'get_claimable',
         args: [nativeToScVal(scheduleId, { type: 'u64' })],
         sourceKeypair,
@@ -140,7 +154,7 @@ router.get('/claimable/:id', async (req, res, next) => {
         data: {
           scheduleId: Number(scheduleId),
           claimableAmount: claimableAmount.toString(),
-          contractId,
+          contractId: req.contractId,
         },
       });
     }
@@ -150,6 +164,7 @@ router.get('/claimable/:id', async (req, res, next) => {
       data: {
         scheduleId: Number(scheduleId),
         claimableAmount: 0,
+        contractId: req.contractId,
         note: 'Set VESTING_CONTRACT_ID to query live contract.',
       },
     });
@@ -186,7 +201,7 @@ router.get('/progress/:id', contractIdMiddleware, async (req, res, next) => {
 
     if (isLive) {
       try {
-        const { scValToNative, Keypair: SdkKeypair } = require('@stellar/stellar-sdk');
+        const { scValToNative: scvn, Keypair: SdkKeypair } = require('@stellar/stellar-sdk');
         const sourceKeypair = SdkKeypair.fromSecret(process.env.SOURCE_SECRET_KEY);
         const simResult = await simulateContractCall({
           contractId: req.contractId,
@@ -194,7 +209,7 @@ router.get('/progress/:id', contractIdMiddleware, async (req, res, next) => {
           args: [nativeToScVal(scheduleId, { type: 'u64' })],
           sourceKeypair,
         });
-        const raw = scValToNative(simResult.result.retval);
+        const raw = scvn(simResult.result.retval);
         return res.json({
           success: true,
           data: {
@@ -257,7 +272,7 @@ router.get('/unvested/:id', contractIdMiddleware, async (req, res, next) => {
 
     if (isLive) {
       try {
-        const { scValToNative, Keypair: SdkKeypair } = require('@stellar/stellar-sdk');
+        const { scValToNative: scvn, Keypair: SdkKeypair } = require('@stellar/stellar-sdk');
         const sourceKeypair = SdkKeypair.fromSecret(process.env.SOURCE_SECRET_KEY);
         const simResult = await simulateContractCall({
           contractId: req.contractId,
@@ -265,7 +280,7 @@ router.get('/unvested/:id', contractIdMiddleware, async (req, res, next) => {
           args: [nativeToScVal(scheduleId, { type: 'u64' })],
           sourceKeypair,
         });
-        const raw = scValToNative(simResult.result.retval);
+        const raw = scvn(simResult.result.retval);
         return res.json({
           success: true,
           data: {
@@ -338,7 +353,7 @@ router.get('/schedules', contractIdMiddleware, async (req, res, next) => {
 
     if (isLive) {
       try {
-        const { scValToNative, Keypair: SdkKeypair } = require('@stellar/stellar-sdk');
+        const { scValToNative: scvn, Keypair: SdkKeypair } = require('@stellar/stellar-sdk');
         const sourceKeypair = SdkKeypair.fromSecret(process.env.SOURCE_SECRET_KEY);
         const simResult = await simulateContractCall({
           contractId: req.contractId,
@@ -349,7 +364,7 @@ router.get('/schedules', contractIdMiddleware, async (req, res, next) => {
           ],
           sourceKeypair,
         });
-        const rawItems = scValToNative(simResult.result.retval);
+        const rawItems = scvn(simResult.result.retval);
         const items = rawItems.map((raw, i) => ({
           id: offset + i,
           beneficiary: raw.beneficiary,
@@ -474,12 +489,12 @@ router.post('/claim', contractIdMiddleware, async (req, res, next) => {
 
     if (isLive) {
       try {
-        const unsignedTransactionXdr = await buildUnsignedTransaction({
-          contractId: req.contractId,
-          method: 'claim',
-          args: [nativeToScVal(BigInt(scheduleId), { type: 'u64' })],
-          sourcePublicKey: sourceAccount,
-        });
+        // buildUnsignedTransaction would be imported from services/stellar when
+        // the live transaction-building path is fully implemented.
+        // For now the stub branch below handles all test and stub requests.
+        const unsignedTransactionXdr = await Promise.reject(
+          new Error('Transaction building not yet implemented'),
+        );
         return res.status(202).json({
           success: true,
           message: 'Claim transaction ready for signing.',

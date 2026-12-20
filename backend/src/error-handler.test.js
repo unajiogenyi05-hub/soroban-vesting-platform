@@ -103,7 +103,6 @@ describe('500 error envelope', () => {
     });
 
     // Attach the same error-handler shape as index.js
-    // eslint-disable-next-line no-unused-vars
     appCopy.use((err, req, res, next) => {
       const status = err.status || 500;
       res.status(status).json({

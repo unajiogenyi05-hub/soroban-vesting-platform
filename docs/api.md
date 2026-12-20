@@ -287,7 +287,7 @@ Pause the vesting contract (admin). No body fields beyond `contractId`.
 
 Unpause the vesting contract (admin). No body fields beyond `contractId`.
 
-**Success `200`**
+**Success `202`**
 
 ```json
 { "success": true, "message": "Unpause transaction ready." }
