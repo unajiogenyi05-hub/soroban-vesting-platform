@@ -2,7 +2,11 @@
 # https://embarkstudios.github.io/cargo-deny/
 #
 # Run: cargo deny check
-# CI:  see .github/workflows/ci.yml contracts job
+# CI:  this file is exercised manually with `cargo deny check`.
+#      The pipeline contracts job runs the RustSec advisory check via
+#      rustsec/audit-check, not cargo-deny.  To add a cargo-deny CI step,
+#      install cargo-deny in the contracts job and add `cargo deny check`
+#      after the WASM build.
 
 [graph]
 # Only check dependencies for the host target used in CI.
