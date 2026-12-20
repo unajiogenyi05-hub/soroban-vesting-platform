@@ -1,7 +1,7 @@
 'use strict';
 
 const { Router } = require('express');
-const { RPC_URL, NETWORK_PASSPHRASE } = require('../services/stellar');
+const { RPC_URL } = require('../services/stellar');
 
 const router = Router();
 
