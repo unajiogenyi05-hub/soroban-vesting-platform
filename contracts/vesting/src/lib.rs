@@ -1958,6 +1958,37 @@ mod tests {
         assert_eq!(token_client.balance(&beneficiary), 100_000);
     }
 
+    // ── future start_time: nothing claimable before start, correct amount after ─
+
+    /// A schedule with start_time in the future returns 0 from get_claimable()
+    /// before start_time is reached, then the correct linear amount once the
+    /// ledger advances past start_time.
+    #[test]
+    fn test_create_schedule_future_start_time() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let now = env.ledger().timestamp();
+        let future_start = now + 1000; // 1000 s in the future
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: future_start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // Before start_time: nothing vested
+        assert_eq!(vesting.get_claimable(&id), 0);
+
+        // 50 s after start_time: 50% vested (cliff_duration=0)
+        env.ledger().with_mut(|l| l.timestamp = future_start + 50);
+        assert_eq!(vesting.get_claimable(&id), 50_000);
+    }
+
     // ── Overflow guards ───────────────────────────────────────────────────────
 
     /// create_schedule with start_time + total_duration overflowing u64 must
