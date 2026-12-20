@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Added
+
+- docs/mainnet-checklist.md: pre-mainnet checklist covering security audit, key management, TTL constants review, CI hygiene, monitoring and keep-alive, contract upgrade plan, frontend wallet integration, and legal/compliance considerations. Each section lists concrete, actionable checkbox items grounded in the codebase and standard Stellar/Soroban practice. No invented security advice. Closes #89.
+- README.md: "Status and limitations" Mainnet row now links to `docs/mainnet-checklist.md`. Closes #89.
 ### Tests
 - contracts/multisig/src/lib.rs: `test_confirm_on_cancelled_proposal_panics` (#228).
   Verifies that `confirm()` panics with `"proposal not pending"` when called on a
