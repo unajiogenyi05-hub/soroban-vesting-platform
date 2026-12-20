@@ -6,7 +6,7 @@
 |---------|-----------|
 | 0.1.x   | ✅ Yes    |
 
-This platform targets **`soroban-sdk = "27.0.6"`** and **Node.js ≥ 18**. Security fixes will be applied to the latest minor version only.
+This platform targets **`soroban-sdk = "30.0.0"`** and **Node.js ≥ 18**. Security fixes will be applied to the latest minor version only.
 
 > **Important:** This codebase has not been formally audited. The smart contracts handle real token transfers. Conduct a thorough security review and professional audit before deploying to mainnet with real value.
 
@@ -73,6 +73,10 @@ Use GitHub's built-in private vulnerability reporting:
   Constructor arguments are supplied atomically at deploy time, eliminating the initialization
   front-running window that existed with a two-step `deploy → initialize` pattern. An attacker
   can no longer call `initialize` on a freshly deployed contract before the legitimate owner does.
+
+For a detailed per-function authorization table, CEI compliance notes, integer
+overflow guards, and known limitations see
+[docs/security-architecture.md](docs/security-architecture.md).
 
 ---
 

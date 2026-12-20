@@ -26,8 +26,8 @@ than matching on string messages.
 | Role | Description |
 |------|-------------|
 | **admin** | Mints, burns, pauses/unpauses, transfers admin role. Set at deploy time via constructor. |
-| **holder** | Transfers their own tokens, approves spenders, burns their own tokens. |
-| **spender** | Transfers tokens on behalf of a holder up to the approved allowance. |
+| **holder** | Transfers their own tokens, approves spenders, burns their own tokens (burn requires no allowance). |
+| **spender** | Transfers tokens on behalf of a holder up to the approved allowance. Allowances are checked by `transfer_from` only — never by `burn`. |
 
 ## Functions
 
@@ -296,6 +296,9 @@ them.
 
 ## Events
 
+See [docs/events.md](../../docs/events.md) for every event across all three
+contracts, plus how to filter them with Soroban RPC `getEvents`.
+
 | Topic | Data | Emitted by |
 |-------|------|-----------|
 | `("mint",)` | `(to, amount)` | `mint` |
@@ -305,3 +308,10 @@ them.
 | `("pause",)` | `()` | `pause` |
 | `("unpause",)` | `()` | `unpause` |
 | `("admXfer",)` | `(old_admin, new_admin)` | `transfer_admin` |
+
+---
+
+## Error Reference
+
+See [docs/error-reference.md](../../docs/error-reference.md) for a consolidated
+table of every panic and typed error across all three contracts.
