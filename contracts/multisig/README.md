@@ -412,3 +412,10 @@ function(s) that may produce it, and the condition that triggers it.
 | `target` | `Address` |
 | `function` | `Symbol` |
 | `args` | `Vec<Val>` |
+
+---
+
+## Error Reference
+
+See [docs/error-reference.md](../../docs/error-reference.md) for a consolidated
+table of every panic and typed error across all three contracts.

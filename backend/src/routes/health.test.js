@@ -1,6 +1,21 @@
 'use strict';
 
 const request = require('supertest');
+
+jest.mock('../services/stellar', () => ({
+  simulateContractCall: jest.fn().mockResolvedValue({ result: 'stub' }),
+  validateStellarAddress: jest.fn((addr) => typeof addr === 'string' && addr.startsWith('G') && addr.length >= 56),
+  NETWORK_PASSPHRASE: 'Test SDF Network ; September 2015',
+  RPC_URL: 'https://soroban-testnet.stellar.org',
+}));
+
+jest.mock('@stellar/stellar-sdk', () => ({
+  Keypair: { fromSecret: jest.fn().mockReturnValue({ publicKey: () => 'GPUBKEY' }) },
+  nativeToScVal: jest.fn().mockReturnValue('mockScVal'),
+  scValToNative: jest.fn().mockReturnValue(BigInt(0)),
+  StrKey: { encodeEd25519PublicKey: jest.fn() },
+}));
+
 const app = require('../index');
 
 describe('GET /api/health', () => {

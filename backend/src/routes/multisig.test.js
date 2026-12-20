@@ -12,6 +12,13 @@ jest.mock('../services/stellar', () => ({
   RPC_URL: 'https://soroban-testnet.stellar.org',
 }));
 
+jest.mock('@stellar/stellar-sdk', () => ({
+  Keypair: { fromSecret: jest.fn().mockReturnValue({ publicKey: () => 'GPUBKEY' }) },
+  nativeToScVal: jest.fn().mockReturnValue('mockScVal'),
+  scValToNative: jest.fn().mockReturnValue(BigInt(0)),
+  StrKey: { encodeEd25519PublicKey: jest.fn() },
+}));
+
 process.env.MULTISIG_CONTRACT_ID = 'CTEST0000000000000000000000000000000000000000000000000000';
 
 const app = require('../index');
@@ -40,6 +47,7 @@ describe('Multisig routes', () => {
         .post('/api/multisig/proposal')
         .send({ proposer: VALID_ADDRESS });
       expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/proposer/i);
     });
   });
 
@@ -95,11 +103,36 @@ describe('Multisig routes', () => {
         .post('/api/multisig/cancel')
         .send({ caller: VALID_ADDRESS, proposalId: 1 });
       expect(res.status).toBe(202);
+      expect(res.body.success).toBe(true);
     });
 
-    it('returns 400 when fields missing', async () => {
+    it('returns 400 when caller is missing', async () => {
+      const res = await request(app)
+        .post('/api/multisig/cancel')
+        .send({ proposalId: 1 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/caller/);
+    });
+
+    it('returns 400 when proposalId is missing', async () => {
+      const res = await request(app)
+        .post('/api/multisig/cancel')
+        .send({ caller: VALID_ADDRESS });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/proposalId/);
+    });
+
+    it('returns 400 when body is empty', async () => {
       const res = await request(app).post('/api/multisig/cancel').send({});
       expect(res.status).toBe(400);
+    });
+
+    it('returns 400 with descriptive error when caller is an invalid Stellar address', async () => {
+      const res = await request(app)
+        .post('/api/multisig/cancel')
+        .send({ caller: INVALID, proposalId: 1 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/caller/i);
     });
   });
 
@@ -128,6 +161,7 @@ describe('Multisig routes', () => {
   });
 
   describe('POST /api/multisig/revoke-confirm', () => {
+    // Covers: valid body (202), missing owner (400), missing proposalId (400) — #348
     it('returns 202 with valid body', async () => {
       const res = await request(app)
         .post('/api/multisig/revoke-confirm')
