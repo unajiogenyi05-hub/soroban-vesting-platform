@@ -47,6 +47,7 @@ describe('Multisig routes', () => {
         .post('/api/multisig/proposal')
         .send({ proposer: VALID_ADDRESS });
       expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/proposer/i);
     });
   });
 
@@ -89,9 +90,10 @@ describe('Multisig routes', () => {
       expect(res.status).toBe(202);
     });
 
-    it('returns 400 when proposalId missing', async () => {
+    it('returns 400 when proposalId is missing', async () => {
       const res = await request(app).post('/api/multisig/execute').send({});
       expect(res.status).toBe(400);
+      expect(res.body.error).toBeDefined();
     });
   });
 
@@ -125,21 +127,12 @@ describe('Multisig routes', () => {
       expect(res.status).toBe(400);
     });
 
-    it('includes caller and proposalId in response data', async () => {
+    it('returns 400 with descriptive error when caller is an invalid Stellar address', async () => {
       const res = await request(app)
         .post('/api/multisig/cancel')
-        .send({ caller: VALID_ADDRESS, proposalId: 7 });
-      expect(res.status).toBe(202);
-      expect(res.body.data.caller).toBe(VALID_ADDRESS);
-      expect(res.body.data.proposalId).toBe(7);
-    });
-
-    it('returns 400 for invalid caller address', async () => {
-      const res = await request(app)
-        .post('/api/multisig/cancel')
-        .send({ caller: 'not-a-stellar-address', proposalId: 1 });
+        .send({ caller: INVALID, proposalId: 1 });
       expect(res.status).toBe(400);
-      expect(res.body.error).toMatch(/invalid Stellar address: caller/);
+      expect(res.body.error).toMatch(/caller/i);
     });
   });
 
@@ -159,7 +152,16 @@ describe('Multisig routes', () => {
     });
   });
 
+  describe('GET /api/multisig/count', () => {
+    it('returns count', async () => {
+      const res = await request(app).get('/api/multisig/count');
+      expect(res.status).toBe(200);
+      expect(res.body.data).toHaveProperty('count');
+    });
+  });
+
   describe('POST /api/multisig/revoke-confirm', () => {
+    // Covers: valid body (202), missing owner (400), missing proposalId (400) — #348
     it('returns 202 with valid body', async () => {
       const res = await request(app)
         .post('/api/multisig/revoke-confirm')

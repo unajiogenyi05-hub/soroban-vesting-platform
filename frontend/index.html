@@ -15,16 +15,17 @@
         <span class="header__title">Soroban Vesting</span>
         <span class="header__badge" id="networkBadge">Testnet</span>
       </div>
-      <nav class="header__nav" aria-label="Main navigation">
-        <button class="nav-btn active" type="button" data-tab="dashboard" aria-selected="true">Dashboard</button>
-        <button class="nav-btn" type="button" data-tab="vesting" aria-selected="false">Vesting</button>
-        <button class="nav-btn" type="button" data-tab="token" aria-selected="false">Token</button>
-        <button class="nav-btn" type="button" data-tab="multisig" aria-selected="false">Multisig</button>
+      <nav class="header__nav" aria-label="Main navigation" role="tablist">
+        <button class="nav-btn active" type="button" role="tab" id="tab-btn-dashboard" data-tab="dashboard" aria-selected="true" aria-controls="tab-dashboard" tabindex="0">Dashboard</button>
+        <button class="nav-btn" type="button" role="tab" id="tab-btn-vesting" data-tab="vesting" aria-selected="false" aria-controls="tab-vesting" tabindex="-1">Vesting</button>
+        <button class="nav-btn" type="button" role="tab" id="tab-btn-token" data-tab="token" aria-selected="false" aria-controls="tab-token" tabindex="-1">Token</button>
+        <button class="nav-btn" type="button" role="tab" id="tab-btn-multisig" data-tab="multisig" aria-selected="false" aria-controls="tab-multisig" tabindex="-1">Multisig</button>
       </nav>
       <div class="header__status">
         <span class="status-dot" id="apiStatusDot" aria-hidden="true"></span>
         <span id="apiStatusText">Connecting…</span>
       </div>
+      <div id="status-message" role="status" aria-live="polite" class="status-message"></div>
     </div>
   </header>
 
@@ -32,7 +33,7 @@
   <main class="main" id="main">
 
     <!-- Dashboard tab -->
-    <section class="tab-panel" id="tab-dashboard" aria-label="Dashboard">
+    <section class="tab-panel" id="tab-dashboard" role="tabpanel" aria-labelledby="tab-btn-dashboard" aria-label="Dashboard">
       <h1 class="page-title">Overview</h1>
       <div class="stats-grid">
         <div class="stat-card">
@@ -89,7 +90,7 @@
     </section>
 
     <!-- Vesting tab -->
-    <section class="tab-panel hidden" id="tab-vesting" aria-label="Vesting">
+    <section class="tab-panel hidden" id="tab-vesting" role="tabpanel" aria-labelledby="tab-btn-vesting" aria-label="Vesting">
       <h1 class="page-title">Token Vesting</h1>
 
       <!-- Create schedule -->
@@ -164,7 +165,7 @@
     </section>
 
     <!-- Token tab -->
-    <section class="tab-panel hidden" id="tab-token" aria-label="Token">
+    <section class="tab-panel hidden" id="tab-token" role="tabpanel" aria-labelledby="tab-btn-token" aria-label="Token">
       <h1 class="page-title">Token Management</h1>
 
       <div class="section-card">
@@ -223,7 +224,7 @@
     </section>
 
     <!-- Multisig tab -->
-    <section class="tab-panel hidden" id="tab-multisig" aria-label="Multisig Governance">
+    <section class="tab-panel hidden" id="tab-multisig" role="tabpanel" aria-labelledby="tab-btn-multisig" aria-label="Multisig Governance">
       <h1 class="page-title">Multisig Governance</h1>
 
       <div class="section-card">
@@ -260,7 +261,7 @@
             <button type="button" class="btn btn--primary" id="executeBtn">Execute</button>
           </div>
           <!-- hidden submit to satisfy wcag/h32 -->
-          <button type="submit" class="btn--hidden" aria-hidden="true" tabindex="-1"></button>
+          <button type="submit" class="btn--hidden" aria-hidden="true" tabindex="-1" aria-label="Submit form"></button>
           <div class="form-result" id="confirmResult" role="status" aria-live="polite"></div>
         </form>
       </div>
@@ -277,6 +278,7 @@
   <!-- ── Toast ──────────────────────────────────────────────────────────── -->
   <div class="toast-container" id="toastContainer" aria-live="assertive" aria-atomic="true"></div>
 
+  <script src="js/lib/api.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
