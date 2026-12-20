@@ -57,7 +57,7 @@ unilaterally.
 |----------|------------------------|:-----------:|-------|
 | `__constructor(admin, name, symbol, decimals, initial_supply)` | — | — | Mints `initial_supply` to admin at deploy time |
 | `mint(to, amount)` | `admin.require_auth()` | ✓ yes | Creates new supply |
-| `burn(from, amount)` | `from.require_auth()` | ✓ yes | Destroys caller's own tokens |
+| `burn(from, amount)` | `from.require_auth()` | ✓ yes | Destroys caller's own tokens — no allowance check (unlike `transfer_from`) |
 | `transfer(from, to, amount)` | `from.require_auth()` | ✓ yes | |
 | `transfer_from(spender, from, to, amount)` | `spender.require_auth()` | ✓ yes | Requires prior `approve` from `from` |
 | `approve(owner, spender, amount)` | `owner.require_auth()` | ✓ yes | Sets spending allowance |
