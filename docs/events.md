@@ -31,8 +31,8 @@ that asked for this page, say it emits nothing, but `admXfer` was added in
 | Event | Topics | Data | Emitted by |
 |-------|--------|------|------------|
 | `created` | `(Symbol("created"),)` | `(id: u64, beneficiary: Address, total_amount: i128, token_address: Address)` | `create_schedule`, `batch_create_schedule` (once per schedule) |
-| `claimed` | `(Symbol("claimed"),)` | `(schedule_id: u64, beneficiary: Address, claimable: i128)` | `claim` |
-| `revoked` | `(Symbol("revoked"),)` | `(schedule_id: u64, unvested: i128)` | `revoke`, `batch_revoke` (once per revoked schedule) |
+| `claimed` | `(Symbol("claimed"),)` | `(schedule_id: u64, beneficiary: Address, amount: i128)` | `claim` |
+| `revoked` | `(Symbol("revoked"),)` | `(schedule_id: u64, unvested: i128)` | `revoke` |
 | `cancelled` | `(Symbol("cancelled"),)` | `(schedule_id: u64, total_amount: i128)` | `cancel_schedule` |
 | `paused` | `(Symbol("paused"),)` | `()` | `pause` |
 | `unpaused` | `(Symbol("unpaused"),)` | `()` | `unpause` |
@@ -48,9 +48,9 @@ payload. Note that the vesting `revoked` event and the multisig `revoked`
 event share a name but have different payloads, so always filter by contract
 ID as well as topic.
 
-`cancelled` is emitted only for schedules cancelled before they start
-(`now < start_time`). For in-progress schedules that are stopped early,
-`revoke` / `batch_revoke` emit `revoked` instead.
+`cancelled` is emitted by `cancel_schedule`, which only succeeds when the
+schedule has not yet started (`now < start_time`). The full `total_amount` is
+returned to `recipient` in that call; the event records it for indexers.
 
 ## Multisig (`contracts/multisig/src/lib.rs`)
 
@@ -64,8 +64,13 @@ ID as well as topic.
 | `ownerAdd` | `(Symbol("ownerAdd"),)` | `new_owner: Address` | `execute` with an `AddOwner` action (via `internal_add_owner`) |
 | `ownerRm` | `(Symbol("ownerRm"),)` | `owner: Address` | `execute` with a `RemoveOwner` action (via `internal_remove_owner`) |
 
-`ownerAdd` and `ownerRm` carry a bare value (a single `Address`), not a
-tuple, so decode the data as a single `Address`.
+`executed`, `cancelled`, `ownerAdd` and `ownerRm` data encoding notes:
+
+- `executed` carries `(proposal_id: u64, proposer: Address)` as a tuple.
+- `cancelled` carries `(proposal_id: u64, caller: Address)` as a tuple, where
+  `caller` is the owner who cancelled (always the original proposer).
+- `ownerAdd` and `ownerRm` carry a bare `Address` value, not a tuple, so
+  decode the data as a single `Address`.
 
 `execute` publishes `executed` before it dispatches the action, so an
 `AddOwner` or `RemoveOwner` proposal produces two events in this order:

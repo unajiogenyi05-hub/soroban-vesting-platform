@@ -15,6 +15,13 @@ jest.mock('./services/stellar', () => ({
   RPC_URL: 'https://soroban-testnet.stellar.org',
 }));
 
+jest.mock('@stellar/stellar-sdk', () => ({
+  Keypair: { fromSecret: jest.fn().mockReturnValue({ publicKey: () => 'GPUBKEY' }) },
+  nativeToScVal: jest.fn().mockReturnValue('mockScVal'),
+  scValToNative: jest.fn().mockReturnValue(BigInt(0)),
+  StrKey: { encodeEd25519PublicKey: jest.fn() },
+}));
+
 process.env.VESTING_CONTRACT_ID = 'CTEST0000000000000000000000000000000000000000000000000000';
 
 const app = require('./index');

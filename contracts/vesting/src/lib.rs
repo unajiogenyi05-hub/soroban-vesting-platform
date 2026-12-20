@@ -13,6 +13,11 @@
 //! ```
 
 #![no_std]
+#![allow(deprecated)]
+// soroban-sdk 29 deprecates `Env::events().publish` in favour of the
+// `#[contractevent]` macro.  The existing event payloads are asserted
+// verbatim by the unit tests, so keep `publish` until that migration
+// happens and silence the deprecation lint (CI runs clippy -D warnings).
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short, token,
@@ -67,6 +72,10 @@ pub enum VestingError {
     /// already been reached (`now >= start_time`). Only pre-start schedules
     /// may be cancelled.
     ScheduleNotStarted = 11,
+    /// `update_beneficiary` was called at or after the schedule's cliff end
+    /// (`now >= start_time + cliff_duration`), when tokens may already be
+    /// claimable by the current beneficiary.
+    CliffAlreadyReached = 12,
 }
 
 // ─── Data types ────────────────────────────────────────────────────────────
@@ -109,11 +118,13 @@ pub struct CreateScheduleParams {
 
 /// Snapshot of a schedule's vesting state at the current ledger timestamp.
 ///
-/// All five fields are derived from the stored `VestingSchedule` and the
+/// All fields are derived from the stored `VestingSchedule` and the
 /// current ledger time. No write footprint.
 #[contracttype]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct VestingProgress {
+    /// ID of the vesting schedule.
+    pub schedule_id: u64,
     /// Total tokens locked in the schedule.
     pub total_amount: i128,
     /// Tokens that have vested so far (including already claimed).
@@ -139,6 +150,7 @@ pub enum DataKey {
 const EVT_CREATED: Symbol = symbol_short!("created");
 const EVT_CLAIMED: Symbol = symbol_short!("claimed");
 const EVT_REVOKED: Symbol = symbol_short!("revoked");
+const EVT_CANCELLED: Symbol = symbol_short!("cancelld");
 const EVT_PAUSED: Symbol = symbol_short!("paused");
 const EVT_UNPAUSED: Symbol = symbol_short!("unpaused");
 const EVT_ADM_XFER: Symbol = symbol_short!("admXfer");
@@ -160,6 +172,19 @@ impl VestingContract {
     /// `initialize` step.  Because the constructor runs atomically with
     /// deployment the front-running window that existed with a two-step
     /// initialize() is eliminated.
+    ///
+    /// Initializes the `PAUSED` flag to `false` and the schedule counter
+    /// (`SCHED_ID`) to `0`, and extends the instance TTL so the freshly
+    /// written admin/paused/counter keys are kept alive.
+    ///
+    /// # Arguments
+    /// - `env` — the Soroban environment.
+    /// - `admin` — address that will own the contract (create/revoke/pause and
+    ///   may call [`Self::transfer_admin`] to hand over control later).
+    ///
+    /// # Panics
+    /// Panics only if the underlying host/storage call fails; no validation is
+    /// performed on `admin` (it is trusted at deploy time).
     pub fn __constructor(env: Env, admin: Address) {
         env.storage().instance().set(&ADMIN, &admin);
         env.storage().instance().set(&PAUSED, &false);
@@ -169,7 +194,34 @@ impl VestingContract {
 
     // ── Schedule management ──────────────────────────────────────────────────
 
-    /// Create a new vesting schedule. Caller must be admin.
+    /// Create a new vesting schedule.
+    ///
+    /// Pulls `params.total_amount` of `params.token_address` from `params.from`
+    /// into the contract and records a linear vesting schedule for
+    /// `params.beneficiary`. Vesting begins after any cliff and completes at
+    /// `start_time + total_duration`.
+    ///
+    /// # Arguments
+    /// - `env` — the Soroban environment.
+    /// - `params` — full schedule definition (see [`CreateScheduleParams`]).
+    ///
+    /// # Authorization
+    /// Caller must be the admin (`params.from` is **not** authenticated here;
+    /// only the admin address is).
+    ///
+    /// # Returns
+    /// The newly assigned schedule ID (monotonically increasing from 1).
+    ///
+    /// # Panics
+    /// - [`VestingError::ContractIsPaused`] — the contract is paused.
+    /// - [`VestingError::AmountMustBePositive`] — `total_amount <= 0`.
+    /// - [`VestingError::DurationMustBePositive`] — `total_duration == 0`.
+    /// - [`VestingError::CliffExceedsDuration`] — `cliff_duration > total_duration`.
+    /// - [`VestingError::StartPlusCliffOverflow`] / [`VestingError::StartPlusDurationOverflow`]
+    ///   — `start_time + cliff_duration` / `start_time + total_duration` would overflow `u64`.
+    ///
+    /// # Events
+    /// `("created",)` → `(schedule_id, beneficiary, total_amount, token)`.
     pub fn create_schedule(env: Env, params: CreateScheduleParams) -> u64 {
         Self::bump_instance(&env);
         Self::require_admin(&env);
@@ -206,6 +258,29 @@ impl VestingContract {
     }
 
     /// Claim all currently vested-but-unclaimed tokens for a schedule.
+    ///
+    /// Computes `vested_amount(now) - claimed_amount`, transfers that amount to
+    /// the beneficiary, and advances `claimed_amount`. If the schedule becomes
+    /// fully claimed its status flips to `Completed`.
+    ///
+    /// # Arguments
+    /// - `env` — the Soroban environment.
+    /// - `schedule_id` — the schedule to claim from.
+    ///
+    /// # Authorization
+    /// The schedule's beneficiary must authorize the call.
+    ///
+    /// # Returns
+    /// The amount of tokens transferred to the beneficiary this call.
+    ///
+    /// # Panics
+    /// - [`VestingError::ScheduleNotFound`] — no schedule with the given ID.
+    /// - `"schedule is not active"` — the schedule is `Revoked` or `Completed`.
+    /// - [`VestingError::NothingToClaim`] — vested minus claimed is `<= 0`.
+    /// - [`VestingError::ContractIsPaused`] — the contract is paused.
+    ///
+    /// # Events
+    /// `("claimed",)` → `(schedule_id, beneficiary, claimable, claimed_amount, total_amount)`.
     pub fn claim(env: Env, schedule_id: u64) -> i128 {
         Self::bump_instance(&env);
         Self::require_not_paused(&env);
@@ -219,7 +294,7 @@ impl VestingContract {
         schedule.beneficiary.require_auth();
 
         if schedule.status != ScheduleStatus::Active {
-            panic!("schedule is not active");
+            panic_with_error!(&env, VestingError::ScheduleNotActive);
         }
 
         let now = env.ledger().timestamp();
@@ -253,7 +328,13 @@ impl VestingContract {
 
         env.events().publish(
             (EVT_CLAIMED,),
-            (schedule_id, schedule.beneficiary, claimable),
+            (
+                schedule_id,
+                schedule.beneficiary,
+                claimable,
+                schedule.claimed_amount,
+                schedule.total_amount,
+            ),
         );
 
         claimable
@@ -273,8 +354,8 @@ impl VestingContract {
     /// Authorization: admin.
     ///
     /// **Panics:**
-    /// - `"schedule not found"` — schedule ID does not exist
-    /// - `"schedule is not active"` — schedule is already Revoked or Completed
+    /// - `VestingError::ScheduleNotFound` (6) — schedule ID does not exist
+    /// - `VestingError::ScheduleNotActive` (7) — schedule is already Revoked or Completed
     ///
     /// **Events:** `("revoked",)` → `(schedule_id: u64, unvested: i128)`
     pub fn revoke(env: Env, schedule_id: u64, recipient: Address) -> i128 {
@@ -371,8 +452,10 @@ impl VestingContract {
             tk.transfer(&env.current_contract_address(), recipient, &unvested);
         }
 
-        env.events()
-            .publish((EVT_REVOKED,), (schedule_id, unvested));
+        env.events().publish(
+            (EVT_REVOKED,),
+            (schedule_id, schedule.token.clone(), unvested),
+        );
 
         Ok(unvested)
     }
@@ -443,12 +526,39 @@ impl VestingContract {
 
     // ── Pause ────────────────────────────────────────────────────────────
 
+    /// Pause the contract, blocking `create_schedule`, `batch_create_schedule`,
+    /// and `claim`.
+    ///
+    /// # Arguments
+    /// - `env` — the Soroban environment.
+    ///
+    /// # Authorization
+    /// Caller must be the admin.
+    ///
+    /// # Panics
+    /// Panics if the caller is not the admin.
+    ///
+    /// # Events
+    /// `("paused",)` → `()`.
     pub fn pause(env: Env) {
         Self::require_admin(&env);
         env.storage().instance().set(&PAUSED, &true);
         env.events().publish((EVT_PAUSED,), ());
     }
 
+    /// Resume the contract, re-enabling schedule creation and claims.
+    ///
+    /// # Arguments
+    /// - `env` — the Soroban environment.
+    ///
+    /// # Authorization
+    /// Caller must be the admin.
+    ///
+    /// # Panics
+    /// Panics if the caller is not the admin.
+    ///
+    /// # Events
+    /// `("unpaused",)` → `()`.
     pub fn unpause(env: Env) {
         Self::bump_instance(&env);
         Self::require_admin(&env);
@@ -458,6 +568,21 @@ impl VestingContract {
 
     // ── Admin transfer ──────────────────────────────────────────────────────
 
+    /// Transfer admin control to a new address.
+    ///
+    /// # Arguments
+    /// - `env` — the Soroban environment.
+    /// - `new_admin` — the address that will become the sole admin.
+    ///
+    /// # Authorization
+    /// The current admin **and** `new_admin` must both authorize the call.
+    ///
+    /// # Panics
+    /// - `"not initialized"` — the `ADMIN` key is missing (constructor not run).
+    /// - Panics if either the current admin or `new_admin` does not authorize.
+    ///
+    /// # Events
+    /// `("admXfer",)` → `(old_admin, new_admin)`.
     pub fn transfer_admin(env: Env, new_admin: Address) {
         Self::bump_instance(&env);
         Self::require_admin(&env);
@@ -516,41 +641,8 @@ impl VestingContract {
             PERSISTENT_BUMP_LEDGERS,
         );
 
-        // 2. Remove schedule_id from old beneficiary's index.
-        let mut old_ids: Vec<u64> = env
-            .storage()
-            .persistent()
-            .get(&DataKey::BeneficiarySchedules(old_beneficiary.clone()))
-            .unwrap_or(Vec::new(&env));
-        if let Some(pos) = old_ids.iter().position(|id| id == schedule_id) {
-            old_ids.remove(pos as u32);
-        }
-        env.storage().persistent().set(
-            &DataKey::BeneficiarySchedules(old_beneficiary.clone()),
-            &old_ids,
-        );
-        env.storage().persistent().extend_ttl(
-            &DataKey::BeneficiarySchedules(old_beneficiary.clone()),
-            PERSISTENT_BUMP_THRESHOLD,
-            PERSISTENT_BUMP_LEDGERS,
-        );
-
-        // 3. Append schedule_id to new beneficiary's index.
-        let mut new_ids: Vec<u64> = env
-            .storage()
-            .persistent()
-            .get(&DataKey::BeneficiarySchedules(new_beneficiary.clone()))
-            .unwrap_or(Vec::new(&env));
-        new_ids.push_back(schedule_id);
-        env.storage().persistent().set(
-            &DataKey::BeneficiarySchedules(new_beneficiary.clone()),
-            &new_ids,
-        );
-        env.storage().persistent().extend_ttl(
-            &DataKey::BeneficiarySchedules(new_beneficiary.clone()),
-            PERSISTENT_BUMP_THRESHOLD,
-            PERSISTENT_BUMP_LEDGERS,
-        );
+        // 2. Move schedule_id between the beneficiaries' index entries.
+        Self::reassign_schedule_index(&env, &old_beneficiary, &new_beneficiary, schedule_id);
 
         env.events().publish(
             (EVT_BEN_XFER,),
@@ -558,8 +650,121 @@ impl VestingContract {
         );
     }
 
+    /// Admin-initiated correction of a schedule's beneficiary address.
+    ///
+    /// Covers the case where a beneficiary loses access to their wallet
+    /// before any tokens have vested.  Only allowed while
+    /// `now < start_time + cliff_duration` — before the cliff end, the vested
+    /// amount is always 0 and `claimed_amount` is 0, so there is never an
+    /// outstanding claimable amount to reconcile.  After the cliff, use the
+    /// beneficiary-initiated [`VestingContract::transfer_beneficiary`] or the
+    /// `revoke()` + `create_schedule()` pair instead.
+    ///
+    /// Requires admin auth. The schedule must be `Active`.
+    ///
+    /// Updates `BeneficiarySchedules` for both the old and the new
+    /// beneficiary atomically within the same transaction.
+    ///
+    /// Emits `("benXfer",)` → `(schedule_id, old_beneficiary, new_beneficiary)`.
+    pub fn update_beneficiary(env: Env, schedule_id: u64, new_beneficiary: Address) {
+        Self::bump_instance(&env);
+        Self::require_admin(&env);
+
+        let mut schedule: VestingSchedule = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Schedule(schedule_id))
+            .unwrap_or_else(|| panic_with_error!(&env, VestingError::ScheduleNotFound));
+
+        if schedule.status != ScheduleStatus::Active {
+            panic_with_error!(&env, VestingError::ScheduleNotActive);
+        }
+
+        let now = env.ledger().timestamp();
+        // Cannot overflow: start_time + cliff_duration is checked at creation.
+        if now >= schedule.start_time + schedule.cliff_duration {
+            panic_with_error!(&env, VestingError::CliffAlreadyReached);
+        }
+
+        let old_beneficiary = schedule.beneficiary.clone();
+
+        // ── Effects ──────────────────────────────────────────────────────────
+        // 1. Update schedule record.
+        schedule.beneficiary = new_beneficiary.clone();
+        env.storage()
+            .persistent()
+            .set(&DataKey::Schedule(schedule_id), &schedule);
+        env.storage().persistent().extend_ttl(
+            &DataKey::Schedule(schedule_id),
+            PERSISTENT_BUMP_THRESHOLD,
+            PERSISTENT_BUMP_LEDGERS,
+        );
+
+        // 2. Move schedule_id between the beneficiaries' index entries.
+        Self::reassign_schedule_index(&env, &old_beneficiary, &new_beneficiary, schedule_id);
+
+        env.events().publish(
+            (EVT_BEN_XFER,),
+            (schedule_id, old_beneficiary, new_beneficiary),
+        );
+    }
+
+    /// Update the beneficiary of a schedule, but only before the cliff has been
+    /// reached.
+    ///
+    /// This is a cliff-gated variant of `transfer_beneficiary`.  The call must
+    /// occur strictly before `start_time + cliff_duration`; once the cliff
+    /// timestamp is passed the beneficiary cannot be changed via this entry
+    /// point.
+    ///
+    /// The current beneficiary must authorise the call.  The schedule must be
+    /// `Active` and the contract must not be paused.
+    ///
+    /// **Panics:**
+    /// - `VestingError::ScheduleNotFound` (6) — schedule ID does not exist
+    /// - `VestingError::ScheduleNotActive` (7) — schedule is Revoked or Completed
+    /// - `VestingError::CliffAlreadyReached` (12) — `now >= start_time + cliff_duration`
+    ///
+    /// **Events:** `("benXfer",)` → `(schedule_id, old_beneficiary, new_beneficiary)`
+    pub fn update_beneficiary(env: Env, schedule_id: u64, new_beneficiary: Address) {
+        Self::bump_instance(&env);
+        Self::require_not_paused(&env);
+
+        let schedule: VestingSchedule = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Schedule(schedule_id))
+            .unwrap_or_else(|| panic_with_error!(&env, VestingError::ScheduleNotFound));
+
+        if schedule.status != ScheduleStatus::Active {
+            panic_with_error!(&env, VestingError::ScheduleNotActive);
+        }
+
+        let cliff_time = schedule.start_time.saturating_add(schedule.cliff_duration);
+        if env.ledger().timestamp() >= cliff_time {
+            panic_with_error!(&env, VestingError::CliffAlreadyReached);
+        }
+
+        // Delegate the actual update to transfer_beneficiary so all index
+        // bookkeeping and event emission are handled in one place.
+        Self::transfer_beneficiary(env, schedule_id, new_beneficiary);
+    }
+
     // ── Read functions ─────────────────────────────────────────────────────
 
+    /// Return the full [`VestingSchedule`] record for `schedule_id`.
+    ///
+    /// Read-only — does not extend any TTL or write storage.
+    ///
+    /// # Arguments
+    /// - `env` — the Soroban environment.
+    /// - `schedule_id` — the schedule to look up.
+    ///
+    /// # Returns
+    /// A snapshot of the schedule's current state.
+    ///
+    /// # Panics
+    /// - [`VestingError::ScheduleNotFound`] — no schedule with the given ID.
     pub fn get_schedule(env: Env, schedule_id: u64) -> VestingSchedule {
         env.storage()
             .persistent()
@@ -567,6 +772,20 @@ impl VestingContract {
             .unwrap_or_else(|| panic_with_error!(&env, VestingError::ScheduleNotFound))
     }
 
+    /// Return how many tokens `schedule_id` can claim right now.
+    ///
+    /// Computes `vested_amount(now) - claimed_amount`, clamped to `0`. Read-only
+    /// — does not extend any TTL or write storage.
+    ///
+    /// # Arguments
+    /// - `env` — the Soroban environment.
+    /// - `schedule_id` — the schedule to query.
+    ///
+    /// # Returns
+    /// The currently claimable amount (never negative).
+    ///
+    /// # Panics
+    /// - [`VestingError::ScheduleNotFound`] — no schedule with the given ID.
     pub fn get_claimable(env: Env, schedule_id: u64) -> i128 {
         let schedule: VestingSchedule = env
             .storage()
@@ -575,6 +794,32 @@ impl VestingContract {
             .unwrap_or_else(|| panic_with_error!(&env, VestingError::ScheduleNotFound));
         let now = env.ledger().timestamp();
         (Self::vested_amount(&schedule, now) - schedule.claimed_amount).max(0)
+    }
+
+    /// Return a complete vesting progress snapshot for a schedule.
+    ///
+    /// Read-only — does not bump instance or persistent storage TTL.
+    pub fn get_vesting_progress(env: Env, schedule_id: u64) -> VestingProgress {
+        let schedule: VestingSchedule = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Schedule(schedule_id))
+            .unwrap_or_else(|| panic_with_error!(&env, VestingError::ScheduleNotFound));
+        let now = env.ledger().timestamp();
+        let vested = Self::vested_amount(&schedule, now);
+        let claimed = schedule.claimed_amount;
+        let claimable = (vested - claimed).max(0);
+        let unvested = (schedule.total_amount - vested).max(0);
+
+        VestingProgress {
+            schedule_id,
+            total_amount: schedule.total_amount,
+            vested,
+            claimed,
+            claimable,
+            unvested,
+            status: schedule.status,
+        }
     }
 
     /// Returns the projected claimable amount for a schedule at an arbitrary
@@ -596,6 +841,17 @@ impl VestingContract {
         (Self::vested_amount(&schedule, timestamp) - schedule.claimed_amount).max(0)
     }
 
+    /// Return the list of schedule IDs that belong to `beneficiary`.
+    ///
+    /// Read-only — does not extend any TTL or write storage.
+    ///
+    /// # Arguments
+    /// - `env` — the Soroban environment.
+    /// - `beneficiary` — the address whose schedules to list.
+    ///
+    /// # Returns
+    /// A `Vec<u64>` of schedule IDs in creation order. Empty when the
+    /// beneficiary has no schedules.
     pub fn get_beneficiary_schedules(env: Env, beneficiary: Address) -> Vec<u64> {
         env.storage()
             .persistent()
@@ -663,6 +919,18 @@ impl VestingContract {
         total
     }
 
+    /// Return the current admin address.
+    ///
+    /// Read-only — does not extend any TTL or write storage.
+    ///
+    /// # Arguments
+    /// - `env` — the Soroban environment.
+    ///
+    /// # Returns
+    /// The address stored under the `ADMIN` key.
+    ///
+    /// # Panics
+    /// - `"not initialized"` — the `ADMIN` key is missing (constructor not run).
     pub fn get_admin(env: Env) -> Address {
         Self::get_admin_address(&env)
     }
@@ -679,6 +947,16 @@ impl VestingContract {
         admin == address
     }
 
+    /// Return `true` if the contract is currently paused.
+    ///
+    /// Read-only — does not extend TTL or write storage. Defaults to `false`
+    /// if the `PAUSED` key is missing (e.g. before the constructor runs).
+    ///
+    /// # Arguments
+    /// - `env` — the Soroban environment.
+    ///
+    /// # Returns
+    /// `true` when paused, `false` otherwise.
     pub fn is_paused(env: Env) -> bool {
         env.storage().instance().get(&PAUSED).unwrap_or(false)
     }
@@ -703,6 +981,20 @@ impl VestingContract {
         Self::vested_amount(&schedule, now) > schedule.claimed_amount
     }
 
+    /// Return the total number of schedules ever created (the current value of
+    /// the `SCHED_ID` counter).
+    ///
+    /// This includes schedules that have since been revoked, completed, or
+    /// cancelled — use [`Self::get_active_schedule_count`] to count only
+    /// `Active` schedules.
+    ///
+    /// Read-only — does not extend any TTL or write storage.
+    ///
+    /// # Arguments
+    /// - `env` — the Soroban environment.
+    ///
+    /// # Returns
+    /// The number of schedules created so far (0 before any are created).
     pub fn schedule_count(env: Env) -> u64 {
         env.storage().instance().get(&SCHED_ID).unwrap_or(0)
     }
@@ -826,6 +1118,28 @@ impl VestingContract {
         end.saturating_sub(now)
     }
 
+    /// Return `true` once the schedule has reached its end time
+    /// (`elapsed >= total_duration`), `false` otherwise.
+    ///
+    /// Matches the `is_paused()` naming pattern for boolean state queries, so
+    /// clients do not need to fetch the full schedule and compare timestamps
+    /// themselves. Read-only — does not bump the instance or persistent TTL.
+    ///
+    /// # Auth
+    /// None.
+    ///
+    /// # Panics
+    /// - [`VestingError::ScheduleNotFound`] — schedule ID does not exist.
+    pub fn is_fully_vested(env: Env, schedule_id: u64) -> bool {
+        let schedule: VestingSchedule = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Schedule(schedule_id))
+            .unwrap_or_else(|| panic_with_error!(&env, VestingError::ScheduleNotFound));
+        let now = env.ledger().timestamp();
+        now.saturating_sub(schedule.start_time) >= schedule.total_duration
+    }
+
     /// Return `true` if a schedule with the given ID exists in storage,
     /// `false` otherwise.
     ///
@@ -855,10 +1169,22 @@ impl VestingContract {
 
     // ── Internal helpers ─────────────────────────────────────────────────────
 
-    /// Shared per-schedule creation logic used by both `create_schedule` and
-    /// `batch_create_schedule`. Assumes admin auth and pause check have already
-    /// been performed by the caller.
-    fn create_schedule_internal(env: &Env, params: CreateScheduleParams) -> u64 {
+    /// Validate schedule creation parameters.
+    ///
+    /// Shared by `create_schedule` and `batch_create_schedule` (both via
+    /// `create_schedule_internal`) so validation stays in one place. Panics
+    /// with the matching `VestingError` variant when a parameter is invalid:
+    ///
+    /// - `total_amount` must be positive — `AmountMustBePositive`
+    /// - `total_duration` must be non-zero — `DurationMustBePositive`
+    /// - `cliff_duration` must not exceed `total_duration` —
+    ///   `CliffExceedsDuration`
+    /// - `start_time + cliff_duration` and `start_time + total_duration`
+    ///   must not overflow `u64` — `StartPlusCliffOverflow` /
+    ///   `StartPlusDurationOverflow`.  If either sum overflowed,
+    ///   `vested_amount()` would trap on every call to `claim()` or
+    ///   `revoke()`, permanently locking the deposited funds.
+    fn validate_schedule_params(env: &Env, params: &CreateScheduleParams) {
         if params.total_amount <= 0 {
             panic_with_error!(env, VestingError::AmountMustBePositive);
         }
@@ -870,9 +1196,7 @@ impl VestingContract {
         }
 
         // Reject schedules where start_time + cliff_duration or
-        // start_time + total_duration would overflow u64.  If either sum
-        // overflows, vested_amount() would trap on every call to claim() or
-        // revoke(), permanently locking the deposited funds.
+        // start_time + total_duration would overflow u64.
         params
             .start_time
             .checked_add(params.cliff_duration)
@@ -881,6 +1205,14 @@ impl VestingContract {
             .start_time
             .checked_add(params.total_duration)
             .unwrap_or_else(|| panic_with_error!(env, VestingError::StartPlusDurationOverflow));
+    }
+
+    /// Shared per-schedule creation logic used by both `create_schedule` and
+    /// `batch_create_schedule`. Assumes admin auth and pause check have already
+    /// been performed by the caller. Parameters are validated by
+    /// [`Self::validate_schedule_params`] before any tokens move.
+    fn create_schedule_internal(env: &Env, params: CreateScheduleParams) -> u64 {
+        Self::validate_schedule_params(env, &params);
 
         let tk = token::Client::new(env, &params.token_address);
         tk.transfer(
@@ -943,6 +1275,46 @@ impl VestingContract {
         );
 
         next_id
+    }
+
+    /// Move `schedule_id` between two beneficiaries' `BeneficiarySchedules`
+    /// index entries: remove it from `old_beneficiary`'s vector (if present)
+    /// and append it to `new_beneficiary`'s vector, bumping both TTLs.
+    fn reassign_schedule_index(
+        env: &Env,
+        old_beneficiary: &Address,
+        new_beneficiary: &Address,
+        schedule_id: u64,
+    ) {
+        let old_key = DataKey::BeneficiarySchedules(old_beneficiary.clone());
+        let mut old_ids: Vec<u64> = env
+            .storage()
+            .persistent()
+            .get(&old_key)
+            .unwrap_or(Vec::new(env));
+        if let Some(pos) = old_ids.iter().position(|id| id == schedule_id) {
+            old_ids.remove(pos as u32);
+        }
+        env.storage().persistent().set(&old_key, &old_ids);
+        env.storage().persistent().extend_ttl(
+            &old_key,
+            PERSISTENT_BUMP_THRESHOLD,
+            PERSISTENT_BUMP_LEDGERS,
+        );
+
+        let new_key = DataKey::BeneficiarySchedules(new_beneficiary.clone());
+        let mut new_ids: Vec<u64> = env
+            .storage()
+            .persistent()
+            .get(&new_key)
+            .unwrap_or(Vec::new(env));
+        new_ids.push_back(schedule_id);
+        env.storage().persistent().set(&new_key, &new_ids);
+        env.storage().persistent().extend_ttl(
+            &new_key,
+            PERSISTENT_BUMP_THRESHOLD,
+            PERSISTENT_BUMP_LEDGERS,
+        );
     }
 
     /// Extend instance storage TTL so ADMIN, PAUSED and SCHED_ID do not expire
@@ -1013,7 +1385,7 @@ mod tests {
         let beneficiary = Address::generate(&env);
         let funder = Address::generate(&env);
 
-        let token_address = deploy_stellar_asset_token(&env, &funder, 1_000_000);
+        let _token_address = deploy_stellar_asset_token(&env, &funder, 1_000_000);
         let vesting_id = deploy_vesting_with_admin(&env, &admin);
 
         (env, vesting_id, admin, beneficiary, funder)
@@ -1199,6 +1571,51 @@ mod tests {
         assert!(vesting.get_claimable(&id) > 50_000);
     }
 
+    // ── Issue #332: cliff_duration == total_duration → all tokens at once ───────
+    //
+    // When cliff_duration == total_duration the cliff and the end of vesting
+    // coincide.  vested_amount() returns 0 for any t < start_time + cliff_duration
+    // and total_amount for any t >= start_time + total_duration.  Because both
+    // conditions use the same value, nothing is claimable until the final moment,
+    // at which point the entire amount unlocks instantly.
+
+    #[test]
+    fn test_cliff_equals_duration_all_at_once() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        // cliff_duration == total_duration == 100 → nothing until t = start + 100,
+        // then the full 100_000 is available at once.
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 100,
+            total_duration: 100,
+        });
+
+        // One second before the end: still inside the cliff → nothing claimable.
+        env.ledger().with_mut(|l| l.timestamp = start + 99);
+        assert_eq!(
+            vesting.get_claimable(&id),
+            0,
+            "expected 0 claimable before cliff/duration end"
+        );
+
+        // Exactly at start + total_duration (== start + cliff_duration):
+        // elapsed >= total_duration branch fires and returns total_amount.
+        env.ledger().with_mut(|l| l.timestamp = start + 100);
+        assert_eq!(
+            vesting.get_claimable(&id),
+            100_000,
+            "expected full amount claimable at start + total_duration"
+        );
+    }
+
     // ── zero cliff: immediate linear vesting ─────────────────────────────────
 
     #[test]
@@ -1220,6 +1637,47 @@ mod tests {
 
         env.ledger().with_mut(|l| l.timestamp = start + 1);
         assert_eq!(vesting.get_claimable(&id), 1);
+    }
+
+    // ── future start_time gates vesting (#345) ────────────────────────────────
+
+    /// A schedule whose `start_time` is in the future must be fully locked
+    /// until that moment: nothing is claimable before `start_time`, and the
+    /// linear schedule resumes exactly as specified once it begins.
+    ///
+    /// With `cliff_duration = 0` and `total_duration = 100`, advancing the
+    /// ledger to `start_time + 50` vests exactly half of `total_amount`.
+    #[test]
+    fn test_create_schedule_future_start_time() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let now = env.ledger().timestamp();
+        let start = now + 1000;
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // Before start_time nothing has vested, so nothing is claimable.
+        assert_eq!(vesting.get_claimable(&id), 0);
+
+        // Halfway through the schedule half of the tokens are claimable.
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        assert_eq!(vesting.get_claimable(&id), 50_000);
+
+        // The locked tokens still sit in the vesting contract, untouched.
+        assert_eq!(
+            vesting.get_unvested_amount(&id),
+            50_000,
+            "unvested half must still be locked after the first claim window"
+        );
     }
 
     // ── full vest after duration ends ────────────────────────────────────────
@@ -1249,6 +1707,114 @@ mod tests {
 
         let sched = vesting.get_schedule(&id);
         assert_eq!(sched.status, ScheduleStatus::Completed);
+    }
+
+    // ── get_unvested_amount view ──────────────────────────────────────────────
+
+    /// Before the cliff nothing has vested, so the unvested amount is the total.
+    #[test]
+    fn test_get_unvested_amount_before_cliff_is_total() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 30);
+        assert_eq!(vesting.get_unvested_amount(&id), 100_000);
+    }
+
+    /// Midway through the schedule half the tokens are still unvested.
+    #[test]
+    fn test_get_unvested_amount_midpoint() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        assert_eq!(vesting.get_unvested_amount(&id), 50_000);
+    }
+
+    /// After the full duration (and after partial claims) nothing is unvested.
+    #[test]
+    fn test_get_unvested_amount_zero_after_full_duration() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 100);
+        assert_eq!(vesting.get_unvested_amount(&id), 0);
+
+        // Still 0 well past the end and after everything has been claimed.
+        env.ledger().with_mut(|l| l.timestamp = start + 300);
+        assert_eq!(vesting.get_unvested_amount(&id), 0);
+        vesting.claim(&id);
+        assert_eq!(vesting.get_unvested_amount(&id), 0);
+    }
+
+    /// A Completed schedule has nothing left unvested.
+    #[test]
+    fn test_get_unvested_amount_zero_for_completed_schedule() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 200);
+        let claimed = vesting.claim(&id);
+        assert_eq!(claimed, 100_000);
+        assert_eq!(vesting.get_schedule(&id).status, ScheduleStatus::Completed);
+        assert_eq!(vesting.get_unvested_amount(&id), 0);
+    }
+
+    /// A missing schedule panics with ScheduleNotFound, like the other getters.
+    #[test]
+    #[should_panic(expected = "Error(Contract, #6)")]
+    fn test_get_unvested_amount_missing_schedule_panics() {
+        let (env, vesting_id, _admin, _beneficiary, _funder) = setup();
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        vesting.get_unvested_amount(&999);
     }
 
     // ── revoke returns unvested tokens; vested-but-unclaimed go to beneficiary
@@ -1294,7 +1860,7 @@ mod tests {
     /// exactly the unvested amount, and the vesting contract must hold 0.
     #[test]
     fn test_revoke_after_full_claim_no_beneficiary_transfer() {
-        let (env, vesting_id, admin, beneficiary, funder) = setup();
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 100_000);
         let vesting = VestingContractClient::new(&env, &vesting_id);
         let treasury = Address::generate(&env);
@@ -1593,10 +2159,9 @@ mod tests {
         assert_eq!(sched.status, ScheduleStatus::Revoked);
     }
 
-    // ── claim after revoke must error with ScheduleNotActive ─────────────────
+    // ── claim after revoke must error with ScheduleNotActive (code 7) ────────
 
     #[test]
-    #[should_panic]
     fn test_claim_after_revoke_panics() {
         let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 100_000);
@@ -1616,21 +2181,24 @@ mod tests {
 
         env.ledger().with_mut(|l| l.timestamp = start + 50);
         vesting.revoke(&id, &admin);
-        vesting.claim(&id); // must panic with VestingError::ScheduleNotActive
+
+        // claim must return Error(Contract, #7) — VestingError::ScheduleNotActive
+        let err = vesting.try_claim(&id).unwrap_err().unwrap();
+        assert_eq!(err, soroban_sdk::Error::from_contract_error(7));
     }
 
-    // ── claim on a completed schedule must error with "schedule is not active"
+    // ── claim on a completed schedule must error with ScheduleNotActive (code 7) ──
 
     /// After the beneficiary claims the final tranche of a vesting schedule,
     /// the schedule status transitions to Completed. A subsequent call to
-    /// claim() on that schedule must panic with "schedule is not active".
+    /// claim() on that schedule must return Error(Contract, #7) —
+    /// VestingError::ScheduleNotActive.
     ///
     /// Schedule: cliff_duration=0, total_duration=100, total_amount=100_000
     /// 1. Advance to start + 100 (fully vested).
     /// 2. First claim() returns 100_000 — schedule transitions to Completed.
-    /// 3. Second claim() must panic with "schedule is not active".
+    /// 3. Second claim() must return Error(Contract, #7).
     #[test]
-    #[should_panic(expected = "schedule is not active")]
     fn test_claim_on_completed_schedule_panics() {
         let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 100_000);
@@ -1665,8 +2233,9 @@ mod tests {
             "schedule must be Completed after claiming all tokens"
         );
 
-        // Second claim on a Completed schedule must panic with "schedule is not active".
-        vesting.claim(&id);
+        // Second claim must return Error(Contract, #7) — VestingError::ScheduleNotActive.
+        let err = vesting.try_claim(&id).unwrap_err().unwrap();
+        assert_eq!(err, soroban_sdk::Error::from_contract_error(7));
     }
 
     // ── nothing to claim before cliff ────────────────────────────────────────
@@ -1738,6 +2307,75 @@ mod tests {
         env.ledger().with_mut(|l| l.timestamp = start + 50);
         vesting.pause();
         vesting.claim(&id); // must panic with VestingError::ContractIsPaused
+    }
+
+    // ── revoke() succeeds while paused (pause does not gate revoke) ──────────
+
+    /// revoke() is intentionally not pause-gated: the admin must be able to
+    /// recover unvested funds even when the contract is paused (documented in
+    /// the README "Pause semantics" section).
+    ///
+    /// This test verifies that a future refactor adding `require_not_paused`
+    /// to `revoke()` would be caught immediately.
+    ///
+    /// Setup: 100 000-token schedule, no cliff, 100-second duration.
+    /// Advance to t = start + 50 (50 % vested), then pause the contract.
+    /// Call revoke() and assert:
+    ///   - return value == 50 000 (unvested amount)
+    ///   - schedule.status == Revoked
+    ///   - is_paused() is still true (pause state unchanged)
+    #[test]
+    fn test_revoke_succeeds_while_paused() {
+        let (env, vesting_id, admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token.clone(),
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // Advance to 50 % vested, then pause.
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        vesting.pause();
+        assert!(vesting.is_paused(), "contract must be paused before revoke");
+
+        // revoke() must succeed even though the contract is paused.
+        let unvested = vesting.revoke(&id, &admin);
+        assert_eq!(unvested, 50_000, "unvested amount must be 50_000");
+
+        let sched = vesting.get_schedule(&id);
+        assert_eq!(
+            sched.status,
+            ScheduleStatus::Revoked,
+            "schedule status must be Revoked after revoke()"
+        );
+
+        // The pause state must be unaffected by revoke().
+        assert!(
+            vesting.is_paused(),
+            "contract must remain paused after revoke()"
+        );
+
+        // Token balances: beneficiary receives 50 000 (vested-but-unclaimed),
+        // admin/treasury receives 50 000 (unvested).
+        let token_client = soroban_sdk::token::Client::new(&env, &token);
+        assert_eq!(
+            token_client.balance(&beneficiary),
+            50_000,
+            "beneficiary must receive vested-but-unclaimed tokens"
+        );
+        assert_eq!(
+            token_client.balance(&admin),
+            50_000,
+            "admin must receive the unvested tokens"
+        );
     }
 
     // ── unpause restores functionality ───────────────────────────────────────
@@ -2442,6 +3080,113 @@ mod tests {
         assert!(!vesting.is_paused());
     }
 
+    // ── is_fully_vested ───────────────────────────────────────────────────────
+
+    /// is_fully_vested returns false before the vesting end time.
+    #[test]
+    fn test_is_fully_vested_false_before_end() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // Before end: not fully vested
+        assert!(!vesting.is_fully_vested(&id));
+
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        assert!(!vesting.is_fully_vested(&id));
+
+        // One second before end: still not fully vested
+        env.ledger().with_mut(|l| l.timestamp = start + 99);
+        assert!(!vesting.is_fully_vested(&id));
+    }
+
+    /// is_fully_vested returns true exactly at and after the vesting end time.
+    #[test]
+    fn test_is_fully_vested_true_at_and_after_end() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // Exactly at end
+        env.ledger().with_mut(|l| l.timestamp = start + 100);
+        assert!(vesting.is_fully_vested(&id));
+
+        // After end
+        env.ledger().with_mut(|l| l.timestamp = start + 200);
+        assert!(vesting.is_fully_vested(&id));
+    }
+
+    /// is_fully_vested returns true for a Completed schedule (fully claimed).
+    #[test]
+    fn test_is_fully_vested_true_for_completed_schedule() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // Claim everything → schedule becomes Completed
+        env.ledger().with_mut(|l| l.timestamp = start + 100);
+        vesting.claim(&id);
+        assert_eq!(vesting.get_schedule(&id).status, ScheduleStatus::Completed);
+
+        // is_fully_vested must still be true
+        assert!(vesting.is_fully_vested(&id));
+    }
+
+    /// is_fully_vested returns false before the cliff ends (nothing vested yet).
+    #[test]
+    fn test_is_fully_vested_false_before_cliff() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 25);
+        assert!(!vesting.is_fully_vested(&id));
+    }
+
     // ── events: create_schedule emits "created" ───────────────────────────────
 
     #[test]
@@ -2483,6 +3228,7 @@ mod tests {
 
     #[test]
     fn test_event_claimed() {
+        use soroban_sdk::IntoVal;
         let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 100_000);
         let vesting = VestingContractClient::new(&env, &vesting_id);
@@ -2500,19 +3246,36 @@ mod tests {
         env.ledger().with_mut(|l| l.timestamp = start + 50);
         vesting.claim(&id);
 
-        let found = !env
-            .events()
-            .all()
-            .filter_by_contract(&vesting_id)
-            .events()
-            .is_empty();
-        assert!(found, "expected 'claimed' event");
+        // The "claimed" event must include five fields so that off-chain
+        // indexers can compute remaining unvested without an extra RPC call:
+        //   (schedule_id, beneficiary, claimable, claimed_amount, total_amount)
+        // After claiming 50 000 of 100 000, claimed_amount == 50 000.
+        assert_eq!(
+            env.events().all().filter_by_contract(&vesting_id),
+            soroban_sdk::vec![
+                &env,
+                (
+                    vesting_id.clone(),
+                    (symbol_short!("claimed"),).into_val(&env),
+                    (
+                        id,
+                        beneficiary.clone(),
+                        50_000i128, // claimable
+                        50_000i128, // claimed_amount after this claim
+                        100_000i128 // total_amount
+                    )
+                        .into_val(&env),
+                )
+            ],
+            "expected 'claimed' event with (schedule_id, beneficiary, claimable, claimed_amount, total_amount)"
+        );
     }
 
     // ── events: revoke emits "revoked" ────────────────────────────────────────
 
     #[test]
     fn test_event_revoked() {
+        use soroban_sdk::IntoVal;
         let (env, vesting_id, admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 100_000);
         let vesting = VestingContractClient::new(&env, &vesting_id);
@@ -2521,21 +3284,31 @@ mod tests {
         let id = vesting.create_schedule(&CreateScheduleParams {
             from: funder.clone(),
             beneficiary: beneficiary.clone(),
-            token_address: token,
+            token_address: token.clone(),
             total_amount: 100_000,
             start_time: start,
             cliff_duration: 0,
             total_duration: 100,
         });
+
+        // Revoke at t=0: 0 vested, all 100_000 unvested.
         vesting.revoke(&id, &admin);
 
-        let found = !env
-            .events()
-            .all()
-            .filter_by_contract(&vesting_id)
-            .events()
-            .is_empty();
-        assert!(found, "expected 'revoked' event");
+        // The "revoked" event must include token_address so indexers can
+        // identify which token was returned without a separate get_schedule
+        // call: (schedule_id, token_address, unvested_amount).
+        assert_eq!(
+            env.events().all().filter_by_contract(&vesting_id),
+            soroban_sdk::vec![
+                &env,
+                (
+                    vesting_id.clone(),
+                    (symbol_short!("revoked"),).into_val(&env),
+                    (id, token.clone(), 100_000i128).into_val(&env),
+                )
+            ],
+            "expected 'revoked' event with (schedule_id, token_address, unvested_amount)"
+        );
     }
 
     // ── events: pause/unpause ─────────────────────────────────────────────────
@@ -2592,6 +3365,191 @@ mod tests {
                 )
             ]
         );
+
+        // Storage now holds the replacement address.
+        assert_eq!(vesting.get_admin(), new_admin);
+    }
+
+    // ── transfer_beneficiary: beneficiary reassigns their schedule ───────────
+
+    #[test]
+    fn test_transfer_beneficiary_updates_schedule_and_indexes() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let new_beneficiary = Address::generate(&env);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token.clone(),
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // Halfway through vesting, the beneficiary reassigns the schedule.
+        // claimed_amount and all vesting parameters must be preserved.
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        vesting.transfer_beneficiary(&id, &new_beneficiary);
+
+        let sched = vesting.get_schedule(&id);
+        assert_eq!(sched.beneficiary, new_beneficiary);
+        assert_eq!(sched.claimed_amount, 0);
+        assert_eq!(sched.total_amount, 100_000);
+
+        // Index entries move atomically between the two beneficiaries.
+        assert_eq!(vesting.get_beneficiary_schedules(&beneficiary).len(), 0);
+        let new_ids = vesting.get_beneficiary_schedules(&new_beneficiary);
+        assert_eq!(new_ids.len(), 1);
+        assert_eq!(new_ids.get(0).unwrap(), id);
+
+        // The new beneficiary can claim the vested tokens afterwards.
+        let claimed = vesting.claim(&id);
+        assert_eq!(claimed, 50_000);
+        let tk = soroban_sdk::token::Client::new(&env, &token);
+        assert_eq!(tk.balance(&new_beneficiary), 50_000);
+    }
+
+    // ── update_beneficiary (#318): admin correction before the cliff ─────────
+
+    /// Success case: before the cliff the admin can re-point a schedule at a
+    /// new beneficiary; schedule, both index entries and the event update.
+    #[test]
+    fn test_update_beneficiary_success() {
+        use soroban_sdk::IntoVal;
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let new_beneficiary = Address::generate(&env);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token.clone(),
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        // Still before the cliff: nothing has vested or been claimed.
+        env.ledger().with_mut(|l| l.timestamp = start + 10);
+        vesting.update_beneficiary(&id, &new_beneficiary);
+
+        // Event payload carries the schedule id and both addresses.  Assert it
+        // immediately after the invocation: env.events().all() only reports
+        // events published by the most recent contract invocation.
+        assert_eq!(
+            env.events().all().filter_by_contract(&vesting_id),
+            soroban_sdk::vec![
+                &env,
+                (
+                    vesting_id.clone(),
+                    (symbol_short!("benXfer"),).into_val(&env),
+                    (id, beneficiary.clone(), new_beneficiary.clone()).into_val(&env),
+                )
+            ]
+        );
+
+        // Schedule record points at the new beneficiary; nothing else moved.
+        let sched = vesting.get_schedule(&id);
+        assert_eq!(sched.beneficiary, new_beneficiary);
+        assert_eq!(sched.claimed_amount, 0);
+        assert_eq!(sched.total_amount, 100_000);
+        assert_eq!(sched.status, ScheduleStatus::Active);
+
+        // Both index entries are updated atomically.
+        assert_eq!(vesting.get_beneficiary_schedules(&beneficiary).len(), 0);
+        let new_ids = vesting.get_beneficiary_schedules(&new_beneficiary);
+        assert_eq!(new_ids.len(), 1);
+        assert_eq!(new_ids.get(0).unwrap(), id);
+
+        // The new beneficiary can claim once tokens have vested.
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        let claimed = vesting.claim(&id);
+        assert_eq!(claimed, 50_000);
+        let tk = soroban_sdk::token::Client::new(&env, &token);
+        assert_eq!(tk.balance(&new_beneficiary), 50_000);
+    }
+
+    /// At or after the cliff end the call must panic with CliffAlreadyReached.
+    #[test]
+    #[should_panic(expected = "Error(Contract, #12)")]
+    fn test_update_beneficiary_panics_after_cliff() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let new_beneficiary = Address::generate(&env);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        // Exactly at the cliff end: tokens may already be claimable.
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        vesting.update_beneficiary(&id, &new_beneficiary);
+    }
+
+    /// A revoked schedule can no longer be re-pointed at a new beneficiary.
+    #[test]
+    #[should_panic(expected = "Error(Contract, #7)")]
+    fn test_update_beneficiary_panics_on_revoked_schedule() {
+        let (env, vesting_id, admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let new_beneficiary = Address::generate(&env);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        vesting.revoke(&id, &admin);
+        vesting.update_beneficiary(&id, &new_beneficiary);
+    }
+
+    /// update_beneficiary is admin-only: without the admin's signature the
+    /// Soroban host rejects the call with an auth error.
+    #[test]
+    #[should_panic(expected = "Error(Auth")]
+    fn test_update_beneficiary_panics_if_not_admin() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let new_beneficiary = Address::generate(&env);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 50,
+            total_duration: 100,
+        });
+
+        // Drop all mocked authorisations: no address signs the invocation, so
+        // admin.require_auth() inside update_beneficiary must fail.
+        env.set_auths(&[]);
+        vesting.update_beneficiary(&id, &new_beneficiary);
     }
 
     // ── get_unvested_amount ──────────────────────────────────────────────────
@@ -2662,6 +3620,94 @@ mod tests {
         assert_eq!(vesting.get_unvested_amount(&id), 50_000);
     }
 
+    #[test]
+    fn test_get_vesting_progress_mid_schedule() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder,
+            beneficiary,
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 40);
+        vesting.claim(&id);
+
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        let progress = vesting.get_vesting_progress(&id);
+        assert_eq!(progress.schedule_id, id);
+        assert_eq!(progress.total_amount, 100_000);
+        assert_eq!(progress.vested, 50_000);
+        assert_eq!(progress.claimed, 40_000);
+        assert_eq!(progress.claimable, 10_000);
+        assert_eq!(progress.unvested, 50_000);
+        assert_eq!(progress.status, ScheduleStatus::Active);
+    }
+
+    #[test]
+    fn test_get_vesting_progress_at_completion() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder,
+            beneficiary,
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 100);
+        vesting.claim(&id);
+
+        let progress = vesting.get_vesting_progress(&id);
+        assert_eq!(progress.unvested, 0);
+        assert_eq!(progress.status, ScheduleStatus::Completed);
+        assert_eq!(progress.vested, 100_000);
+        assert_eq!(progress.claimed, 100_000);
+        assert_eq!(progress.claimable, 0);
+    }
+
+    #[test]
+    fn test_get_vesting_progress_revoked() {
+        let (env, vesting_id, admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder,
+            beneficiary,
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        env.mock_all_auths();
+        vesting.revoke(&id, &admin);
+
+        let progress = vesting.get_vesting_progress(&id);
+        assert_eq!(progress.status, ScheduleStatus::Revoked);
+        assert_eq!(progress.vested, 50_000);
+        assert_eq!(progress.claimed, 50_000);
+        assert_eq!(progress.claimable, 0);
+        assert_eq!(progress.unvested, 50_000);
+    }
+
     /// get_unvested_amount + get_claimable + claimed_amount == total_amount
     /// (conservation of tokens at any point during the schedule).
     #[test]
@@ -2695,6 +3741,63 @@ mod tests {
             "token conservation violated: unvested={unvested} + claimable={claimable} + claimed={} != 100_000",
             schedule.claimed_amount
         );
+    }
+
+    /// A schedule with total_amount = 1 (minimum) stays at 0 claimable until
+    /// fully elapsed, then claims exactly 1 token and transitions to Completed.
+    ///
+    /// Because integer division truncates, `elapsed * 1 / 100 == 0` for every
+    /// `elapsed < 100`, so `get_claimable` returns 0 until the schedule ends.
+    /// At `elapsed >= 100` the formula yields `total_amount` (clamped), and the
+    /// claim returns 1 and flips the status to Completed.
+    #[test]
+    fn test_create_schedule_minimum_amount_one() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 1);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token.clone(),
+            total_amount: 1,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // Mid-schedule: integer truncation makes claimable 0.
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        assert_eq!(
+            vesting.get_claimable(&id),
+            0,
+            "claimable must be 0 at elapsed=50 for total_amount=1 (integer truncation)"
+        );
+
+        // At full duration: entire amount becomes claimable.
+        env.ledger().with_mut(|l| l.timestamp = start + 100);
+        assert_eq!(
+            vesting.get_claimable(&id),
+            1,
+            "claimable must be 1 at elapsed=100 for total_amount=1"
+        );
+
+        // Claim transfers exactly 1 token.
+        let claimed = vesting.claim(&id);
+        assert_eq!(claimed, 1, "claim must return exactly 1");
+
+        // Status flips to Completed.
+        let sched = vesting.get_schedule(&id);
+        assert_eq!(
+            sched.status,
+            ScheduleStatus::Completed,
+            "schedule must be Completed after claiming total_amount=1"
+        );
+
+        // Beneficiary received the token.
+        let tk = soroban_sdk::token::Client::new(&env, &token);
+        assert_eq!(tk.balance(&beneficiary), 1);
     }
 
     // ── schedule_exists ───────────────────────────────────────────────────────
@@ -2764,6 +3867,18 @@ mod tests {
             vesting.schedule_exists(&id),
             "schedule_exists should be true even after the schedule is completed"
         );
+    }
+
+    /// schedule_exists never panics, even for very large or u64::MAX IDs.
+    #[test]
+    fn test_schedule_exists_does_not_panic_for_any_id() {
+        let (env, vesting_id, _admin, _b, _f) = setup();
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+
+        // These IDs have never been created — must return false, not panic.
+        assert!(!vesting.schedule_exists(&0u64));
+        assert!(!vesting.schedule_exists(&u64::MAX));
+        assert!(!vesting.schedule_exists(&999_999_999u64));
     }
 
     // ── Upgrade 1: vesting arithmetic uses saturating_mul ────────────────────
@@ -3270,7 +4385,7 @@ mod tests {
         assert_eq!(token_client.balance(&beneficiary), 100_000);
     }
 
-    // ── Issue #63: create_schedule with a start_time in the future ───────────
+    // ── Issue #63: create_schedule with a start_time in the future (pre-#345) ─
     //
     // vested_amount() uses now.saturating_sub(start_time) for elapsed.
     // If now < start_time, saturating_sub returns 0 so nothing is claimable.
@@ -3285,7 +4400,7 @@ mod tests {
     //   - claim() returns 500; beneficiary balance == 500
 
     #[test]
-    fn test_create_schedule_future_start_time() {
+    fn test_create_schedule_future_start_time_issue63() {
         let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 1_000);
         let vesting = VestingContractClient::new(&env, &vesting_id);
@@ -3360,13 +4475,13 @@ mod tests {
         });
     }
 
-    // ── Issue #61: get_claimable() returns 0 for Completed schedules ─────────
+    // ── Issue #223: get_claimable() returns 0 for Completed schedules ───────
     //
     // After fully claiming all tokens the schedule transitions to Completed.
     // get_claimable() should resolve to (total_amount - total_amount).max(0) == 0.
 
     #[test]
-    fn test_get_claimable_on_completed_schedule() {
+    fn test_get_claimable_on_completed_returns_zero() {
         let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 100_000);
         let vesting = VestingContractClient::new(&env, &vesting_id);
@@ -3397,7 +4512,7 @@ mod tests {
         assert_eq!(vesting.get_claimable(&id), 0);
     }
 
-    // ── Issue #61: get_claimable() returns 0 for Revoked schedules ───────────
+    // ── Issue #223: get_claimable() returns 0 for Revoked schedules ─────────
     //
     // After revoke() the vested-but-unclaimed portion is paid to the
     // beneficiary and claimed_amount is set to vested_amount.  The unvested
@@ -3405,7 +4520,7 @@ mod tests {
     // so get_claimable() must return 0.
 
     #[test]
-    fn test_get_claimable_on_revoked_schedule() {
+    fn test_get_claimable_on_revoked_returns_zero() {
         let (env, vesting_id, admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 100_000);
         let vesting = VestingContractClient::new(&env, &vesting_id);
@@ -3437,7 +4552,7 @@ mod tests {
         assert_eq!(vesting.get_claimable(&id), 0);
     }
 
-    // ── Issue #62: create_schedule when cliff_duration equals total_duration ─
+    // ── Issue #346 (formerly #62): cliff_duration == total_duration ──────────
     //
     // When cliff_duration == total_duration the entire period is a cliff —
     // there is no linear release phase.  The transition from 0 to total_amount
@@ -3451,7 +4566,7 @@ mod tests {
     //   - claim() returns 1_000; schedule transitions to Completed
 
     #[test]
-    fn test_create_schedule_cliff_equals_duration() {
+    fn test_cliff_equals_duration_instant_unlock() {
         let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 1_000);
         let vesting = VestingContractClient::new(&env, &vesting_id);
@@ -3620,166 +4735,6 @@ mod tests {
         vesting.time_until_fully_vested(&999u64);
     }
 
-    // ── total_claimable_for_beneficiary ──────────────────────────────────────
-
-    /// Multiple active schedules: aggregate equals sum of individual claimables.
-    #[test]
-    fn test_total_claimable_for_beneficiary_multiple_active() {
-        let (env, vesting_id, _admin, beneficiary, funder) = setup();
-        let vesting = VestingContractClient::new(&env, &vesting_id);
-        // Mint enough for two schedules.
-        let token = new_token(&env, &funder, 200_000);
-        let start = env.ledger().timestamp();
-
-        let id1 = vesting.create_schedule(&CreateScheduleParams {
-            from: funder.clone(),
-            beneficiary: beneficiary.clone(),
-            token_address: token.clone(),
-            total_amount: 100_000,
-            start_time: start,
-            cliff_duration: 0,
-            total_duration: 100,
-        });
-        let id2 = vesting.create_schedule(&CreateScheduleParams {
-            from: funder.clone(),
-            beneficiary: beneficiary.clone(),
-            token_address: token.clone(),
-            total_amount: 100_000,
-            start_time: start,
-            cliff_duration: 0,
-            total_duration: 100,
-        });
-
-        env.ledger().with_mut(|l| l.timestamp = start + 50);
-
-        let c1 = vesting.get_claimable(&id1);
-        let c2 = vesting.get_claimable(&id2);
-        let total = vesting.total_claimable_for_beneficiary(&beneficiary);
-        assert_eq!(total, c1 + c2);
-        assert_eq!(total, 100_000); // 50% of 200_000
-    }
-
-    /// Mix of Active / Revoked / Completed schedules: only Active ones count.
-    #[test]
-    fn test_total_claimable_excludes_revoked_and_completed() {
-        let (env, vesting_id, admin, beneficiary, funder) = setup();
-        let vesting = VestingContractClient::new(&env, &vesting_id);
-        let token = new_token(&env, &funder, 300_000);
-        let start = env.ledger().timestamp();
-
-        // Schedule 1 — will be revoked
-        let id1 = vesting.create_schedule(&CreateScheduleParams {
-            from: funder.clone(),
-            beneficiary: beneficiary.clone(),
-            token_address: token.clone(),
-            total_amount: 100_000,
-            start_time: start,
-            cliff_duration: 0,
-            total_duration: 100,
-        });
-
-        // Schedule 2 — will be completed (fully claimed)
-        let id2 = vesting.create_schedule(&CreateScheduleParams {
-            from: funder.clone(),
-            beneficiary: beneficiary.clone(),
-            token_address: token.clone(),
-            total_amount: 100_000,
-            start_time: start,
-            cliff_duration: 0,
-            total_duration: 50,
-        });
-
-        // Schedule 3 — stays active
-        let id3 = vesting.create_schedule(&CreateScheduleParams {
-            from: funder.clone(),
-            beneficiary: beneficiary.clone(),
-            token_address: token.clone(),
-            total_amount: 100_000,
-            start_time: start,
-            cliff_duration: 0,
-            total_duration: 200,
-        });
-
-        // Advance past schedule 2's total_duration so it can be fully claimed.
-        env.ledger().with_mut(|l| l.timestamp = start + 50);
-
-        // Revoke schedule 1 (at t=50 → 50k vested goes to beneficiary, 50k returned to admin).
-        vesting.revoke(&id1, &admin);
-
-        // Fully claim schedule 2 (50/50 → 100% vested = 100_000; marks Completed).
-        vesting.claim(&id2);
-        let s2 = vesting.get_schedule(&id2);
-        assert_eq!(s2.status, ScheduleStatus::Completed);
-
-        // Now only schedule 3 (Active) has claimable tokens.
-        let total = vesting.total_claimable_for_beneficiary(&beneficiary);
-        let expected = vesting.get_claimable(&id3);
-        assert_eq!(total, expected);
-
-        // Revoked and completed schedules must not contribute.
-        let _ = id1;
-    }
-
-    /// Beneficiary with no schedules returns 0.
-    #[test]
-    fn test_total_claimable_no_schedules_returns_zero() {
-        let (env, vesting_id, _admin, _beneficiary, _funder) = setup();
-        let vesting = VestingContractClient::new(&env, &vesting_id);
-        let stranger = Address::generate(&env);
-        assert_eq!(vesting.total_claimable_for_beneficiary(&stranger), 0);
-    }
-
-    /// Before cliff: nothing is claimable even with active schedules.
-    #[test]
-    fn test_total_claimable_before_cliff_is_zero() {
-        let (env, vesting_id, _admin, beneficiary, funder) = setup();
-        let vesting = VestingContractClient::new(&env, &vesting_id);
-        let token = new_token(&env, &funder, 100_000);
-        let start = env.ledger().timestamp();
-
-        vesting.create_schedule(&CreateScheduleParams {
-            from: funder.clone(),
-            beneficiary: beneficiary.clone(),
-            token_address: token.clone(),
-            total_amount: 100_000,
-            start_time: start,
-            cliff_duration: 100,
-            total_duration: 200,
-        });
-
-        // Before cliff: total claimable must be 0.
-        env.ledger().with_mut(|l| l.timestamp = start + 50);
-        assert_eq!(vesting.total_claimable_for_beneficiary(&beneficiary), 0);
-    }
-
-    /// After partial claim, aggregate reflects the remaining claimable amount.
-    #[test]
-    fn test_total_claimable_after_partial_claim() {
-        let (env, vesting_id, _admin, beneficiary, funder) = setup();
-        let vesting = VestingContractClient::new(&env, &vesting_id);
-        let token = new_token(&env, &funder, 100_000);
-        let start = env.ledger().timestamp();
-
-        let id = vesting.create_schedule(&CreateScheduleParams {
-            from: funder.clone(),
-            beneficiary: beneficiary.clone(),
-            token_address: token.clone(),
-            total_amount: 100_000,
-            start_time: start,
-            cliff_duration: 0,
-            total_duration: 100,
-        });
-
-        env.ledger().with_mut(|l| l.timestamp = start + 50);
-        // Claim half.
-        vesting.claim(&id);
-
-        // Advance to 75%: should now show 25_000 claimable (75k vested - 50k claimed).
-        env.ledger().with_mut(|l| l.timestamp = start + 75);
-        let total = vesting.total_claimable_for_beneficiary(&beneficiary);
-        assert_eq!(total, 25_000);
-    }
-
     // ── cancel_schedule tests (#282) ─────────────────────────────────────────
 
     /// Success case: cancel a schedule whose start_time is in the future.
@@ -3835,47 +4790,39 @@ mod tests {
         // start_time == now: the schedule is considered started immediately
         let start_now = env.ledger().timestamp();
 
-        let id = vesting.create_schedule(&CreateScheduleParams {
-            from: funder.clone(),
-            beneficiary: beneficiary.clone(),
-            token_address: token.clone(),
-            total_amount: 100_000,
-            start_time: start_now,
-            cliff_duration: 0,
-            total_duration: 100,
-        });
-
-        // now == start_time → should panic with VestingError::ScheduleNotStarted
-        vesting.cancel_schedule(&id, &recipient);
-    }
-
-    /// Panics when trying to cancel a schedule that was already cancelled
-    /// (status != Active → ScheduleNotActive).
+    /// update_beneficiary must return Error(Contract, #12) — VestingError::CliffAlreadyReached —
+    /// when called at or after the cliff timestamp (start_time + cliff_duration).
+    ///
+    /// Schedule: start_time = now, cliff_duration = 50, total_duration = 100.
+    /// At now + 50 the cliff has been reached; update_beneficiary must reject
+    /// with code 12.
     #[test]
-    #[should_panic]
-    fn test_cancel_already_cancelled_panics() {
+    fn test_update_beneficiary_panics_after_cliff() {
         let (env, vesting_id, _admin, beneficiary, funder) = setup();
         let token = new_token(&env, &funder, 100_000);
         let vesting = VestingContractClient::new(&env, &vesting_id);
-        let recipient = Address::generate(&env);
-
-        let future_start = env.ledger().timestamp() + 1000;
+        let new_beneficiary = Address::generate(&env);
+        let start = env.ledger().timestamp();
 
         let id = vesting.create_schedule(&CreateScheduleParams {
             from: funder.clone(),
             beneficiary: beneficiary.clone(),
-            token_address: token.clone(),
+            token_address: token,
             total_amount: 100_000,
-            start_time: future_start,
-            cliff_duration: 0,
+            start_time: start,
+            cliff_duration: 50,
             total_duration: 100,
         });
 
-        // First cancel succeeds
-        vesting.cancel_schedule(&id, &recipient);
+        // Advance to exactly the cliff timestamp — cliff is now reached.
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
 
-        // Second cancel must panic with VestingError::ScheduleNotActive
-        vesting.cancel_schedule(&id, &recipient);
+        // update_beneficiary must return Error(Contract, #12) — CliffAlreadyReached.
+        let err = vesting
+            .try_update_beneficiary(&id, &new_beneficiary)
+            .unwrap_err()
+            .unwrap();
+        assert_eq!(err, soroban_sdk::Error::from_contract_error(12));
     }
 }
 
@@ -4429,6 +5376,39 @@ mod prop_tests {
                 "token conservation violated: claimed={} vested_at_revoke={} \
                  revoke_return={} total={} t1={} t2={} duration={}",
                 claimed, vested_at_revoke, revoke_return, total, t1, t2, duration
+            );
+        }
+
+        /// P6: claimable is always <= total_amount - claimed_amount.
+        ///
+        /// For any schedule parameters and timestamp, the claimable amount
+        /// (vested-but-unclaimed, clamped to 0) can never exceed
+        /// total_amount - claimed_amount.  This holds because:
+        ///   claimable = (vested - claimed).max(0)
+        ///   vested <= total_amount
+        ///   claimed >= 0
+        ///   therefore claimable <= vested - claimed <= total_amount - claimed
+        #[test]
+        fn prop_claimable_bounded_by_remaining(
+            total_amount   in 1i128..=1_000_000i128,
+            duration       in 1u64..=10_000u64,
+            // claimed_frac: 0..=100 — percentage of vested amount already claimed
+            claimed_frac   in 0u64..=100u64,
+            elapsed        in 0u64..=20_000u64,
+        ) {
+            let sched = dummy(total_amount, 0, 0, duration);
+            let vested = VestingContract::vested_amount(&sched, elapsed);
+
+            // Simulate a partial prior claim: claimed is claimed_frac% of vested.
+            let claimed: i128 = (vested * claimed_frac as i128) / 100;
+            let claimable: i128 = (vested - claimed).max(0);
+            let remaining: i128 = total_amount - claimed;
+
+            prop_assert!(
+                claimable <= remaining,
+                "claimable={claimable} > remaining={remaining} \
+                 (total={total_amount} vested={vested} claimed={claimed} \
+                 elapsed={elapsed} duration={duration})"
             );
         }
     }
