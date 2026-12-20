@@ -1467,6 +1467,35 @@ mod tests {
         ms.cancel(&o1, &id);
     }
 
+    // ── Issue #334: has_confirmed() returns false after revoke_confirmation() ──
+    //
+    // revoke_confirmation() calls env.storage().persistent().remove(&key).
+    // After removal has_confirmed() must return false, not just a stale true.
+    // The existing test_revoke_and_reconfirm goes confirm → revoke → reconfirm
+    // but never explicitly asserts has_confirmed() == false after the revoke step.
+
+    #[test]
+    fn test_has_confirmed_false_after_revoke() {
+        let (env, contract_id, o1, _o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let stub_id = env.register(stub_token::StubToken, ());
+
+        let id = ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "t"),
+        );
+
+        ms.confirm(&o1, &id);
+        assert!(ms.has_confirmed(&id, &o1), "should be true after confirm");
+
+        ms.revoke_confirmation(&o1, &id);
+        assert!(
+            !ms.has_confirmed(&id, &o1),
+            "should be false after revoke_confirmation"
+        );
+    }
+
     // ── Issue #69: revoke_confirmation() without a prior confirm() panics ────
     //
     // revoke_confirmation() reads DataKey::Confirm(proposal_id, owner) and
