@@ -3,7 +3,8 @@
 # demo-testnet.sh — Full vesting lifecycle demo on Stellar Testnet
 #
 # This script demonstrates the complete flow:
-#   1. Fund a new admin account via Friendbot
+#   1. Generate admin and beneficiary keypairs, then fund both accounts via a
+#      single ./scripts/fund.sh call (Friendbot accepts multiple addresses)
 #   2. Deploy the token and vesting contracts
 #   3. Mint tokens into the vesting contract
 #   4. Create a vesting schedule for a beneficiary
@@ -33,18 +34,21 @@ echo ""
 # ── Step 1: Generate and fund admin keypair ──────────────────────────────────
 echo "[1/7] Generating admin keypair..."
 ADMIN_SECRET=$(stellar keys generate demo-admin --network testnet 2>&1 | grep 'Secret key' | awk '{print $3}' || stellar keys show demo-admin --secret 2>/dev/null || true)
-
-# Use stellar keys to fund via friendbot
-stellar keys fund demo-admin --network testnet
 ADMIN_ADDRESS=$(stellar keys address demo-admin)
 echo "     Admin address : $ADMIN_ADDRESS"
 echo ""
 
 # ── Step 2: Generate beneficiary keypair ─────────────────────────────────────
 echo "[2/7] Generating beneficiary keypair..."
-stellar keys generate demo-beneficiary --network testnet --fund
+stellar keys generate demo-beneficiary --network testnet
 BENEFICIARY_ADDRESS=$(stellar keys address demo-beneficiary)
 echo "     Beneficiary  : $BENEFICIARY_ADDRESS"
+echo ""
+
+# Fund both freshly generated accounts in one Friendbot pass via fund.sh,
+# instead of calling stellar keys fund separately per account.
+echo "Funding admin + beneficiary accounts..."
+./scripts/fund.sh "$ADMIN_ADDRESS" "$BENEFICIARY_ADDRESS"
 echo ""
 
 # ── Step 3: Build contracts ──────────────────────────────────────────────────
