@@ -1513,10 +1513,11 @@ mod tests {
 
     /// Attempting to cancel an already-executed proposal must panic with
     /// "proposal not pending".  Mirrors `test_execute_twice_panics` but for
-    /// the cancel path.
+    /// the cancel path — verifies the guard in cancel() that rejects
+    /// non-pending proposals (#340).
     #[test]
     #[should_panic(expected = "proposal not pending")]
-    fn test_cancel_executed_proposal_panics() {
+    fn test_cancel_after_execute_panics() {
         let (env, contract_id, o1, o2, _o3) = setup_2of3();
         let ms = MultisigContractClient::new(&env, &contract_id);
         let target = env.register(stub_token::StubToken, ());
