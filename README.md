@@ -620,7 +620,7 @@ error codes for every route — is in [docs/api.md](docs/api.md).
 | proptest | Not used. Property-based tests are manual parameterised tables. |
 | Testnet deployment | Token and vesting contracts are deployed on Testnet (see [Deploy to Testnet](#deploy-to-testnet)). Multisig is not deployed. Run the steps above or `scripts/demo-testnet.sh` to deploy your own. |
 | Multisig execute | `execute()` dispatches the proposal action. `ProposalAction::Call` makes a real cross-contract call via `env.invoke_contract`. Owner management actions (`AddOwner`, `RemoveOwner`, `UpdateThreshold`) are handled internally — no public entry points exist for them. |
-| Mainnet | Not recommended. No audit, no mainnet deployment. |
+| Mainnet | Not recommended. No audit, no mainnet deployment. See [docs/mainnet-checklist.md](docs/mainnet-checklist.md) for the full list of conditions required before a mainnet deployment is appropriate. |
 
 ---
 
