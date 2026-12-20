@@ -886,6 +886,51 @@ mod tests {
         assert!(vesting.get_claimable(&id) > 50_000);
     }
 
+    // ── Issue #332: cliff_duration == total_duration → all tokens at once ───────
+    //
+    // When cliff_duration == total_duration the cliff and the end of vesting
+    // coincide.  vested_amount() returns 0 for any t < start_time + cliff_duration
+    // and total_amount for any t >= start_time + total_duration.  Because both
+    // conditions use the same value, nothing is claimable until the final moment,
+    // at which point the entire amount unlocks instantly.
+
+    #[test]
+    fn test_cliff_equals_duration_all_at_once() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 100_000);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        // cliff_duration == total_duration == 100 → nothing until t = start + 100,
+        // then the full 100_000 is available at once.
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 100_000,
+            start_time: start,
+            cliff_duration: 100,
+            total_duration: 100,
+        });
+
+        // One second before the end: still inside the cliff → nothing claimable.
+        env.ledger().with_mut(|l| l.timestamp = start + 99);
+        assert_eq!(
+            vesting.get_claimable(&id),
+            0,
+            "expected 0 claimable before cliff/duration end"
+        );
+
+        // Exactly at start + total_duration (== start + cliff_duration):
+        // elapsed >= total_duration branch fires and returns total_amount.
+        env.ledger().with_mut(|l| l.timestamp = start + 100);
+        assert_eq!(
+            vesting.get_claimable(&id),
+            100_000,
+            "expected full amount claimable at start + total_duration"
+        );
+    }
+
     // ── zero cliff: immediate linear vesting ─────────────────────────────────
 
     #[test]
