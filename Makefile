@@ -67,10 +67,11 @@ lint:
 	cargo clippy --all --target wasm32v1-none -- -D warnings
 
 # ── CI check (mirrors all CI jobs locally) ────────────────────────────────────
-ci-check: ## Run all CI checks locally (fmt, clippy, tests, backend lint+test)
+ci-check: ## Run all CI checks locally (fmt, clippy, tests, audit, backend lint+test)
 	cargo fmt --all -- --check
 	cargo clippy --all --target wasm32v1-none -- -D warnings
 	cargo test --all --locked
+	cargo audit
 	cd backend && npm run lint
 	cd backend && npm test
 

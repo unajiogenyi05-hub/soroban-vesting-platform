@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Changed
+
+- .github/dependabot.yml: added `github-actions` ecosystem entry (directory `/`, weekly schedule) and `npm` entry for `/frontend` to cover pinned workflow actions and frontend dev dependencies that were previously unmonitored. The existing `cargo` and backend `npm` entries are unchanged. Closes #511.
+- Makefile: `ci-check` target now runs `cargo audit` between `cargo test --all --locked` and `cd backend && npm run lint`, matching the six-step order documented in CONTRIBUTING.md "Running All CI Checks Locally". Closes #511.
+- deny.toml: corrected the header comment — the pipeline runs the RustSec advisory check via `rustsec/audit-check`, not `cargo deny`; the comment now says the file is exercised manually and explains how to add a `cargo deny` CI step. Closes #511.
 ### Tests
 - contracts/multisig/src/lib.rs: `test_confirm_on_cancelled_proposal_panics` (#228).
   Verifies that `confirm()` panics with `"proposal not pending"` when called on a
