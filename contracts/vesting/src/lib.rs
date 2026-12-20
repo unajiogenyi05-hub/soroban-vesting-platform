@@ -1958,6 +1958,40 @@ mod tests {
         assert_eq!(token_client.balance(&beneficiary), 100_000);
     }
 
+    // ── minimum total_amount = 1 ──────────────────────────────────────────────
+
+    /// total_amount=1 is the minimum valid amount. Integer division means
+    /// floor(elapsed * 1 / 100) = 0 for any elapsed < total_duration, so
+    /// nothing is claimable until the schedule ends.
+    #[test]
+    fn test_create_schedule_minimum_amount() {
+        let (env, vesting_id, _admin, beneficiary, funder) = setup();
+        let token = new_token(&env, &funder, 1);
+        let vesting = VestingContractClient::new(&env, &vesting_id);
+        let start = env.ledger().timestamp();
+
+        let id = vesting.create_schedule(&CreateScheduleParams {
+            from: funder.clone(),
+            beneficiary: beneficiary.clone(),
+            token_address: token,
+            total_amount: 1,
+            start_time: start,
+            cliff_duration: 0,
+            total_duration: 100,
+        });
+
+        // At t=50: floor(50 * 1 / 100) = 0 — nothing claimable yet
+        env.ledger().with_mut(|l| l.timestamp = start + 50);
+        assert_eq!(vesting.get_claimable(&id), 0);
+
+        // At t=100 (end): fully vested — exactly 1 claimable
+        env.ledger().with_mut(|l| l.timestamp = start + 100);
+        assert_eq!(vesting.get_claimable(&id), 1);
+
+        let claimed = vesting.claim(&id);
+        assert_eq!(claimed, 1);
+    }
+
     // ── Overflow guards ───────────────────────────────────────────────────────
 
     /// create_schedule with start_time + total_duration overflowing u64 must
