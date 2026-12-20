@@ -41,11 +41,23 @@ stellar contract build
 
 Outputs WASM files to `target/wasm32v1-none/release/`.
 
-### 2. Fund an account
+### 2. Fund accounts
+
+`fund.sh` accepts one or more public keys and funds each via Friendbot:
 
 ```bash
-stellar keys generate my-admin --network testnet --fund
+stellar keys generate my-admin --network testnet
+stellar keys generate my-beneficiary --network testnet
 export ADMIN=$(stellar keys address my-admin)
+export BENEFICIARY=$(stellar keys address my-beneficiary)
+
+./scripts/fund.sh "$ADMIN" "$BENEFICIARY"
+```
+
+You can also fund a single account:
+
+```bash
+./scripts/fund.sh "$ADMIN"
 ```
 
 ### 3. Deploy the token contract
