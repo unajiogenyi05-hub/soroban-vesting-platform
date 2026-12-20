@@ -37,11 +37,19 @@ stellar contract build
 # Run all unit tests
 cargo test --all
 
+# Generate an HTML coverage report (requires cargo-tarpaulin)
+# Install once: cargo install cargo-tarpaulin
+make test-coverage
+# Report is written to coverage/tarpaulin-report.html
+
 # Lint
 cargo clippy --all --target wasm32v1-none -- -D warnings
 
 # Format
-cargo fmt --all
+cargo fmt --all          # or: make fmt-fix
+
+# Check formatting without rewriting files
+cargo fmt --all -- --check   # or: make fmt-check
 
 # Scan dependencies for known CVEs (RustSec advisory database)
 cargo audit
@@ -56,6 +64,10 @@ npmr run dev        # starts on port 3001 with hot reload (nodemon)
 npm test           # run Jest test suite
 npm run lint       # run ESLint
 ```
+
+`npm run dev` restarts only when `.js` / `.json` files inside `src/`
+change; `nodemonConfig` in `backend/package.json` excludes test files and
+the `coverage/` directory, so test runs do not trigger restarts.
 
 ### 4. Frontend
 
@@ -140,22 +152,26 @@ cargo test --all & (cd backend && npm test) && wait
 
 ## Running All CI Checks Locally
 
-Use `make ci-check` to run every check that CI runs, in the same order, with
-a single command. It fails fast on the first error so you can fix issues
-before pushing.
+Use `make ci-check` to run the contract and backend CI checks with a single
+command. It fails fast on the first error so you can fix issues before pushing.
 
 ```bash
 make ci-check
 ```
 
-This runs the following six steps in order:
+It runs, sequentially:
 
-1. `cargo fmt --all -- --check` — formatting check
-2. `cargo clippy --all --target wasm32v1-none -- -D warnings` — linting
+1. `cargo fmt --all -- --check` — contracts formatting
+2. `cargo clippy --all --target wasm32v1-none -- -D warnings` — contracts lint
 3. `cargo test --all --locked` — contract unit tests
-4. `cargo audit` — dependency vulnerability scan (RustSec)
-5. `cd backend && npm run lint` — backend ESLint
-6. `cd backend && npm test` — backend Jest tests
+4. `stellar contract build` — WASM build
+5. `cd backend && npm ci --ignore-scripts` — backend dependency installation
+6. `cd backend && npm run lint` — backend ESLint
+7. `cd backend && npm test` — backend Jest tests
+
+Prerequisites are the `wasm32v1-none` Rust target and `stellar-cli` (see
+`make setup`). The target also exposes the reusable `fmt-check` and
+`backend-ci-check` commands used by the unified workflow.
 
 ---
 
@@ -201,6 +217,7 @@ ci: add cargo audit to pipeline
 ### PR checklist
 Before opening a PR, confirm:
 
+- [ ] The [pull request template](.github/PULL_REQUEST_TEMPLATE.md) is complete
 - [ ] `cargo test --all` passes with zero failures
 - [ ] `cargo clippy --all --target wasm32v1-none -- -D warnings` passes
 - [ ] `cargo fmt --all -- --check` passes
@@ -211,7 +228,63 @@ Before opening a PR, confirm:
 - [ ] `CHANGELOG.md` updated under `[Unreleased]`
 - [ ] PR description references the related issue with `Closes #<number>
 
+You can run both Rust and backend linters together from the repo root:
+
+```bash
+make lint-all
+```
+
+This runs `cargo fmt --check`, `cargo clippy`, and `npm run lint` in sequence.
+
 ---
+
+## Writing CHANGELOG entries
+
+Every PR that changes behaviour, adds a feature, fixes a bug, or removes something should include a CHANGELOG entry. Pure documentation fixes and typo corrections may skip this.
+
+### Where to add it
+
+Add your entry under `## [Unreleased]` in `CHANGELOG.md`. Create the subsection heading if it does not already exist.
+
+### Which subsection to use
+
+| Change type | Subsection |
+|-------------|------------|
+| New function, feature, or file | `### Added` |
+| Modified existing behaviour | `### Changed` |
+| Bug fix | `### Fixed` |
+| Deleted function, file, or option | `### Removed` |
+
+### Entry format
+
+```
+- component: description (PR #N)
+```
+
+- **component** — the affected file or contract, e.g. `contracts/vesting`, `backend/src/routes/vesting.js`, `docs/architecture.md`.
+- **description** — a present-tense summary of what changed and why it matters. Include function names, error codes, test names, or anything else that helps a reader understand the scope without reading the diff.
+- **(PR #N)** — the pull request number. Add this when you open the PR; you can use a placeholder like `(PR #TBD)` in your first draft and update it once GitHub assigns a number.
+
+### Concrete example
+
+```markdown
+## [Unreleased]
+
+### Added
+
+- contracts/vesting: `cancel_schedule(env, schedule_id, recipient)` (#282).
+  Cancels a schedule that has not yet started (now < start_time) and refunds
+  total_amount to recipient. New ScheduleStatus::Cancelled variant and
+  VestingError::ScheduleNotStarted = 11.
+```
+
+### When to skip a CHANGELOG entry
+
+- Typo fixes in comments or docs with no behaviour change.
+- Test-only changes that do not affect any public API or observable behaviour.
+- Pure CI/tooling changes (e.g. bumping a linter version) unless they affect contributor workflow.
+
+When in doubt, add an entry — it is easier to remove one than to reconstruct history later.
 
 ## Project Structure
 
@@ -249,4 +322,9 @@ https://github.com/unajiogenyi05-hub/soroban-vesting-platform/security
 
 ## Reporting Issues
 
-Use the GitHub Issue tracker. Check existing issues before opening a new one. For security vulnerabilities, see [SECURITY.md](SECURITY.md).
+Use the GitHub Issue tracker. Check existing issues before opening a new one.
+
+- For reproducible bugs, use the [Bug report template](.github/ISSUE_TEMPLATE/bug_report.md).
+- For new capabilities or improvements, use the [Feature request template](.github/ISSUE_TEMPLATE/feature_request.md).
+
+For security vulnerabilities, see [SECURITY.md](SECURITY.md).
