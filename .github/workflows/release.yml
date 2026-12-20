@@ -47,7 +47,7 @@ jobs:
         run: cargo test --all --locked
 
       - name: Install stellar-cli
-        uses: stellar/stellar-cli@300aaf69ab100536678bdb641428b06f06b318ea # v28.0.0
+        uses: stellar/stellar-cli@91ab0ef30cfe5c01264433970f496d54fac70b7a # v30.1.0
 
       - name: Build WASM
         run: stellar contract build
