@@ -1467,6 +1467,32 @@ mod tests {
         ms.cancel(&o1, &id);
     }
 
+    // ── Issue #335: cancel() on an already-executed proposal panics ──────────
+    //
+    // cancel() checks proposal.status != ProposalStatus::Pending and panics
+    // "proposal not pending".  This test exercises that path specifically for
+    // an Executed proposal (the most common real-world mistake).
+
+    #[test]
+    #[should_panic(expected = "proposal not pending")]
+    fn test_cancel_after_execute_panics() {
+        let (env, contract_id, o1, o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let target = env.register(stub_token::StubToken, ());
+
+        let id = ms.submit(
+            &o1,
+            &call_action(&env, &target, symbol_short!("ping")),
+            &String::from_str(&env, "t"),
+        );
+        ms.confirm(&o1, &id);
+        ms.confirm(&o2, &id);
+        ms.execute(&id);
+
+        // Proposal is now Executed — cancel() must panic with "proposal not pending".
+        ms.cancel(&o1, &id);
+    }
+
     // ── Issue #69: revoke_confirmation() without a prior confirm() panics ────
     //
     // revoke_confirmation() reads DataKey::Confirm(proposal_id, owner) and
