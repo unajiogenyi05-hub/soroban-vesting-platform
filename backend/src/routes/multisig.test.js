@@ -160,6 +160,7 @@ describe('Multisig routes', () => {
   });
 
   describe('POST /api/multisig/revoke-confirm', () => {
+    // Covers: valid body (202), missing owner (400), missing proposalId (400) — #348
     it('returns 202 with valid body', async () => {
       const res = await request(app)
         .post('/api/multisig/revoke-confirm')
