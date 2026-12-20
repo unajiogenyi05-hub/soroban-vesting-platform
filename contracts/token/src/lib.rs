@@ -24,6 +24,11 @@
 //! Persistent Balance and Allowance entries are bumped on every write.
 
 #![no_std]
+#![allow(deprecated)]
+// soroban-sdk 29 deprecates `Env::events().publish` in favour of the
+// `#[contractevent]` macro.  The existing event payloads are asserted
+// verbatim by the unit tests, so keep `publish` until that migration
+// happens and silence the deprecation lint (CI runs clippy -D warnings).
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short, Address,
@@ -511,8 +516,9 @@ impl TokenContract {
             .extend_ttl(INSTANCE_BUMP_THRESHOLD, INSTANCE_BUMP_LEDGERS);
     }
 
-    fn get_admin_address(env: &Env) -> Address {
-        env.storage()
+    fn require_admin(env: &Env) {
+        let admin: Address = env
+            .storage()
             .instance()
             .get(&ADMIN)
             .unwrap_or_else(|| panic_with_error!(env, TokenError::NotInitialized))
@@ -1218,6 +1224,30 @@ mod tests {
         );
     }
 
+    /// Issue #343: the constructor must reject `decimals = 19` (> 18).
+    ///
+    /// The guard panics with `TokenError::DecimalsTooLarge`, which surfaces to
+    /// clients as contract error code 1 — the same stable code asserted by the
+    /// sibling test above, so the panic expectation matches that code rather
+    /// than a literal message string.
+    #[test]
+    #[should_panic(expected = "Error(Contract, #1)")]
+    fn test_constructor_rejects_decimals_over_18() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let admin = Address::generate(&env);
+        env.register(
+            TokenContract,
+            (
+                admin,
+                String::from_str(&env, "Too Precise Token"),
+                String::from_str(&env, "TPR"),
+                19u32,
+                0i128,
+            ),
+        );
+    }
+
     /// The constructor must accept `decimals = 18` (the boundary, not too large).
     #[test]
     fn test_constructor_accepts_decimals_at_boundary() {
@@ -1238,19 +1268,19 @@ mod tests {
         assert_eq!(token.decimals(), 18);
     }
 
-    // ── Issue #66: transfer to self leaves balance and total_supply unchanged ─
+    // ── Issue #66 / #341: transfer to self leaves balance and total_supply unchanged ─
     //
     // _transfer() reads from_bal, subtracts amount, writes it back, then reads
     // to_bal, adds amount, writes it back.  When from == to both reads hit the
     // same storage key — the net result must be no change.
     //
-    // Setup: mint 1_000 to admin; transfer 100 from admin to admin.
+    // Setup: mint 1_000_000 to admin; transfer 1_000 from admin to admin.
     // Expected:
-    //   - token.balance(&admin) == 1_000 (unchanged)
-    //   - token.total_supply() == 1_000 (unchanged)
+    //   - token.balance(&admin) == 1_000_000 (unchanged)
+    //   - token.total_supply() == 1_000_000 (unchanged)
 
     #[test]
-    fn test_transfer_to_self() {
+    fn test_transfer_to_self_leaves_balance_unchanged() {
         let env = Env::default();
         env.mock_all_auths();
         let admin = Address::generate(&env);
@@ -1261,29 +1291,29 @@ mod tests {
                 String::from_str(&env, "Vesting Token"),
                 String::from_str(&env, "VEST"),
                 7u32,
-                1_000i128,
+                1_000_000i128,
             ),
         );
         let token = TokenContractClient::new(&env, &contract_id);
 
-        // Precondition: admin holds all 1_000 minted tokens
-        assert_eq!(token.balance(&admin), 1_000);
-        assert_eq!(token.total_supply(), 1_000);
+        // Precondition: admin holds all 1_000_000 minted tokens
+        assert_eq!(token.balance(&admin), 1_000_000);
+        assert_eq!(token.total_supply(), 1_000_000);
 
-        // Transfer 100 from admin to admin (self-transfer)
-        token.transfer(&admin, &admin, &100);
+        // Transfer 1_000 from admin to admin (self-transfer)
+        token.transfer(&admin, &admin, &1_000);
 
         // Balance must be unchanged
         assert_eq!(
             token.balance(&admin),
-            1_000,
+            1_000_000,
             "balance should be unchanged after self-transfer"
         );
 
         // Total supply must be unchanged
         assert_eq!(
             token.total_supply(),
-            1_000,
+            1_000_000,
             "total_supply should be unchanged after self-transfer"
         );
     }
@@ -1330,6 +1360,35 @@ mod tests {
         token.mint(&r1, &i128::MAX);
         // Minting any more overflows total supply.
         token.mint(&r2, &1);
+    }
+
+    // ── Issue #336: transfer() to self leaves balance and total_supply ─────
+    //
+    // _transfer() writes the debited `from` balance before it reads `to`'s
+    // balance. When from == to both reads and writes hit the same persistent
+    // Balance key, so the debit and the credit must cancel out exactly —
+    // the account must not lose tokens and the supply must be preserved.
+
+    #[test]
+    fn test_transfer_to_self_leaves_balance_unchanged() {
+        let (env, contract_id, admin) = deploy();
+        let token = TokenContractClient::new(&env, &contract_id);
+
+        let initial = token.balance(&admin);
+        assert_eq!(initial, 1_000_000);
+
+        token.transfer(&admin, &admin, &1_000);
+
+        assert_eq!(
+            token.balance(&admin),
+            initial,
+            "self-transfer must not change the sender's balance"
+        );
+        assert_eq!(
+            token.total_supply(),
+            1_000_000,
+            "self-transfer must not change total_supply"
+        );
     }
 }
 

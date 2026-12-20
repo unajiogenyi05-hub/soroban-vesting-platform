@@ -7,7 +7,7 @@ releases them linearly over a configurable schedule.
 
 | Role | Description |
 |------|-------------|
-| **admin** | Creates schedules, revokes unvested tokens, pauses/unpauses. Set at deploy time via constructor. |
+| **admin** | Creates schedules, revokes unvested tokens, pauses/unpauses, corrects a beneficiary address before the cliff (`update_beneficiary`). Set at deploy time via constructor. |
 | **beneficiary** | Claims vested tokens on their own schedule. |
 
 ## Functions
@@ -28,6 +28,9 @@ Authorization: none (constructor).
 
 Creates a new vesting schedule. Transfers `params.total_amount` tokens from
 `params.from` into the contract.
+
+Parameters are validated by the private `validate_schedule_params()` helper,
+shared with `batch_create_schedule`, before any tokens move.
 
 **`CreateScheduleParams` fields:**
 
@@ -73,7 +76,7 @@ Authorization: beneficiary of the schedule.
 - `VestingError::NothingToClaim` (8) — vested amount equals already-claimed amount
 - `VestingError::ContractIsPaused` (9) — contract is paused
 
-**Events:** `("claimed",)` → `(schedule_id: u64, beneficiary: Address, amount: i128)`
+**Events:** `("claimed",)` → `(schedule_id: u64, beneficiary: Address, amount: i128, claimed_amount: i128, total_amount: i128)`
 
 ---
 
@@ -95,7 +98,7 @@ Authorization: admin.
 - `VestingError::ScheduleNotFound` (6) — schedule ID does not exist
 - `VestingError::ScheduleNotActive` (7) — schedule is already Revoked or Completed
 
-**Events:** `("revoked",)` → `(schedule_id: u64, unvested: i128)`
+**Events:** `("revoked",)` → `(schedule_id: u64, token_address: Address, unvested: i128)`
 
 ---
 
@@ -190,9 +193,54 @@ The schedule must be `Active`. The contract must not be paused.
 Authorization: current beneficiary of the schedule.
 
 **Panics:**
+- `VestingError::ScheduleNotFound` (6) — schedule ID does not exist
+- `VestingError::ScheduleNotActive` (7) — schedule is Revoked or Completed
+- `VestingError::ContractIsPaused` (9) — contract is paused
+
+**Events:** `("benXfer",)` → `(schedule_id: u64, old_beneficiary: Address, new_beneficiary: Address)`
+
+---
+
+### `update_beneficiary(env, schedule_id: u64, new_beneficiary: Address)`
+
+Cliff-gated variant of `transfer_beneficiary`. Changes the beneficiary of a
+schedule, but only before the cliff timestamp (`start_time + cliff_duration`)
+has been reached. Once the cliff has passed the beneficiary cannot be changed
+via this entry point.
+
+The schedule must be `Active`. The contract must not be paused.
+
+Authorization: current beneficiary of the schedule.
+
+**Panics:**
+- `VestingError::ScheduleNotFound` (6) — schedule ID does not exist
+- `VestingError::ScheduleNotActive` (7) — schedule is Revoked or Completed
+- `VestingError::ContractIsPaused` (9) — contract is paused
+- `VestingError::CliffAlreadyReached` (12) — `now >= start_time + cliff_duration`
+
+**Events:** `("benXfer",)` → `(schedule_id: u64, old_beneficiary: Address, new_beneficiary: Address)`
+
+---
+
+### `update_beneficiary(env, schedule_id: u64, new_beneficiary: Address)`
+
+Admin-initiated correction of a schedule's beneficiary address — for example
+when a beneficiary loses access to their wallet before any tokens have vested.
+Only allowed while the current ledger timestamp is strictly before
+`start_time + cliff_duration`: at that point the vested amount and
+`claimed_amount` are both 0, so there is never an outstanding claimable amount
+to reconcile. After the cliff, use `transfer_beneficiary` (beneficiary-driven)
+or `revoke()` + `create_schedule()` instead.
+
+Updates the schedule record and both `BeneficiarySchedules` index entries
+atomically. The schedule must be `Active`.
+
+Authorization: admin.
+
+**Panics:**
 - `"schedule not found"` — schedule ID does not exist
 - `"schedule is not active"` — schedule is Revoked or Completed
-- `"contract is paused"` — contract is paused
+- `"cliff already reached"` — called at or after `start_time + cliff_duration`
 
 **Events:** `("benXfer",)` → `(schedule_id: u64, old_beneficiary: Address, new_beneficiary: Address)`
 
@@ -209,7 +257,25 @@ Returns the full schedule struct. Read-only; does not extend TTL.
 ### `get_claimable(env, schedule_id: u64) -> i128`
 
 Returns the vested-but-unclaimed amount at the current ledger timestamp.
-Returns 0 if nothing is claimable. Read-only; does not extend TTL.
+Returns 0 if nothing is claimable. This includes `Completed` schedules
+(all tokens have been claimed) and `Revoked` schedules (revoke has already
+settled the vested amount). Callers should check `get_schedule().status`
+when they need to distinguish those states from an active, not-yet-vested
+schedule. Read-only; does not extend TTL.
+
+**Panics:** `VestingError::ScheduleNotFound` (6)
+
+---
+
+### `get_vesting_progress(env, schedule_id: u64) -> VestingProgress`
+
+Returns a complete progress snapshot in one read-only call:
+`schedule_id`, `total_amount`, `vested`, `claimed`, `claimable`,
+`unvested`, and `status`.
+
+`claimable` is `vested - claimed`, clamped to zero, and `unvested` is
+`total_amount - vested`, clamped to zero. Read-only; does not bump instance
+or persistent storage TTL.
 
 **Panics:** `VestingError::ScheduleNotFound` (6)
 
@@ -228,10 +294,61 @@ Read-only — does **not** bump the instance or persistent TTL.
 
 ---
 
+### `get_claimable_at(env, schedule_id: u64, timestamp: u64) -> i128`
+
+Returns the vested-but-unclaimed amount at an arbitrary `timestamp` (past,
+present, or future). Unlike `get_claimable`, which always uses the current
+ledger timestamp, this function lets scheduling tools preview how much a
+beneficiary can claim at a specific date.
+
+The result is `vested_amount(schedule, timestamp) - claimed_amount`, clamped
+to `0`. It does **not** account for any claims that may occur between now and
+`timestamp`; it uses the `claimed_amount` stored at call time.
+
+Read-only; does not extend TTL.
+
+**Panics:** `"schedule not found"` — schedule ID does not exist
+
+---
+
+### `get_unvested_amount(env, schedule_id: u64) -> i128`
+
+Returns the tokens still locked (total minus vested) at the current ledger
+timestamp. Returns 0 once the schedule is fully vested, including for
+`Completed` schedules. Read-only; does not extend TTL.
+
+Computed as `total_amount - vested_amount(now)`, clamped at 0.
+
+**Panics:** `"schedule not found"`
+
+---
+
 ### `get_beneficiary_schedules(env, beneficiary: Address) -> Vec<u64>`
 
 Returns the list of schedule IDs for a beneficiary. Returns an empty vector
 if no schedules exist. Read-only; does not extend TTL.
+
+#### Storage considerations
+
+`DataKey::BeneficiarySchedules(beneficiary)` stores a `Vec<u64>` that grows
+by one entry for each `create_schedule` call. Revoked and completed schedule
+IDs are **never** pruned; they remain in the Vec indefinitely.
+
+For beneficiaries with many schedules the serialized Vec grows proportionally,
+raising read and write fees on every access. If a beneficiary accumulates
+hundreds of entries (for example via repeated `batch_create_schedule` calls),
+callers should filter the returned IDs by status:
+
+```rust
+// Example: collect only active schedule IDs
+let ids = contract.get_beneficiary_schedules(&beneficiary);
+let active: Vec<u64> = ids
+    .iter()
+    .filter(|id| contract.get_schedule(id).status == ScheduleStatus::Active)
+    .collect();
+```
+
+There is no on-chain pruning mechanism; cleanup requires a contract upgrade.
 
 ---
 
@@ -241,6 +358,18 @@ Returns the sum of `claimed_amount` across all schedules owned by
 `beneficiary`. Useful for dashboards that need a single aggregate without
 iterating individual schedules off-chain. Returns 0 when the beneficiary has
 no schedules. Read-only; does not extend TTL.
+
+---
+
+### `total_claimed_for_beneficiary(env, beneficiary: Address) -> i128`
+
+Returns the sum of `claimed_amount` across every schedule belonging to the
+beneficiary, regardless of schedule status (`Active`, `Completed`, or
+`Revoked`). Intended for tax and reporting integrations. Returns 0 for a
+beneficiary with no schedules. Read-only; does not extend TTL.
+
+Exported without the usual `get_` prefix because Soroban caps contract
+function names at 32 characters (`get_total_claimed_for_beneficiary` is 33).
 
 ---
 
@@ -328,6 +457,17 @@ Read-only; does not extend TTL.
 
 ---
 
+### `is_fully_vested(env, schedule_id: u64) -> bool`
+
+Returns `true` once `elapsed >= total_duration`, `false` otherwise. Matches
+the `is_paused()` naming pattern for boolean state queries, so clients do not
+need to fetch the full schedule and compare timestamps themselves.
+Read-only; does not extend TTL.
+
+**Panics:** `VestingError::ScheduleNotFound` (6) — schedule ID does not exist
+
+---
+
 ### `schedule_exists(env, schedule_id: u64) -> bool`
 
 Returns `true` if a schedule with the given ID exists in storage, `false`
@@ -364,8 +504,8 @@ Pure getters do **not** bump instance TTL.
 
 | Key | Type | Bumped on |
 |-----|------|-----------|
-| `Schedule(id: u64)` | `VestingSchedule` | `create_schedule`, `claim`, `revoke` |
-| `BeneficiarySchedules(addr: Address)` | `Vec<u64>` | `create_schedule`, `transfer_beneficiary` |
+| `Schedule(id: u64)` | `VestingSchedule` | `create_schedule`, `claim`, `revoke`, `transfer_beneficiary`, `update_beneficiary` |
+| `BeneficiarySchedules(addr: Address)` | `Vec<u64>` | `create_schedule`, `transfer_beneficiary`, `update_beneficiary` |
 
 ### TTL constants
 
@@ -389,7 +529,7 @@ contracts, plus how to filter them with Soroban RPC `getEvents`.
 | Topic | Data | Emitted by |
 |-------|------|-----------|
 | `("created",)` | `(id, beneficiary, total_amount, token_address)` | `create_schedule` |
-| `("claimed",)` | `(schedule_id, beneficiary, amount)` | `claim` |
+| `("claimed",)` | `(schedule_id, beneficiary, amount, claimed_amount, total_amount)` | `claim` |
 | `("revoked",)` | `(schedule_id, unvested)` | `revoke` |
 | `("cancelld",)` | `(schedule_id, total_amount)` | `cancel_schedule` |
 | `("paused",)` | `()` | `pause` |
@@ -413,10 +553,12 @@ calls map to one of the codes below.
 | 4 | `StartPlusCliffOverflow` | `create_schedule` / `batch_create_schedule` — `start_time + cliff_duration` overflows `u64` |
 | 5 | `StartPlusDurationOverflow` | `create_schedule` / `batch_create_schedule` — `start_time + total_duration` overflows `u64` |
 | 6 | `ScheduleNotFound` | Any function that loads a schedule by ID — ID does not exist |
-| 7 | `ScheduleNotActive` | `claim`, `revoke` — schedule status is not `Active` |
+| 7 | `ScheduleNotActive` | `claim`, `revoke`, `transfer_beneficiary`, `update_beneficiary`, `cancel_schedule` — schedule status is not `Active` |
 | 8 | `NothingToClaim` | `claim` — vested amount equals already-claimed amount |
 | 9 | `ContractIsPaused` | `create_schedule`, `batch_create_schedule`, `claim` — contract is paused |
 | 10 | `BatchEmpty` | `batch_create_schedule` — empty `params` vector |
+| 11 | `ScheduleNotStarted` | `cancel_schedule` — `now >= start_time` (schedule has already started; use `revoke` instead) |
+| 12 | `CliffAlreadyReached` | `update_beneficiary` — cliff timestamp (`start_time + cliff_duration`) has already been passed |
 
 ---
 
@@ -452,6 +594,116 @@ the result is always rounded down.  The rounding error per call is at most
 claims, because the final claim picks up any tokens left over from the
 truncation of earlier claims.  Over the full schedule the beneficiary still
 receives at most `total_amount` in total.
+
+---
+
+## Rounding behavior
+
+`vested_amount` uses integer (floor) division:
+
+```
+elapsed * total_amount / total_duration
+```
+
+Integer division truncates toward zero, so the result is always rounded
+**down** to the nearest whole token unit (stroop / base unit).
+
+### Consequences
+
+1. **Dust accumulates until schedule completion.** At any intermediate
+   timestamp the calculated vested amount may be slightly less than the
+   exact pro-rata share. The "missing" fraction of a token — the *dust* —
+   is not lost; it accumulates in the contract and becomes claimable only
+   when `elapsed >= total_duration`, at which point `vested_amount` returns
+   `total_amount` exactly.
+
+2. **Small totals amplify the effect.** The maximum dust at any point is
+   `total_duration - 1` base units. For a schedule with `total_amount = 1`
+   and `total_duration = 100`, the vested amount is `0` for the first 99
+   seconds and jumps to `1` only at `elapsed == 100`.
+
+3. **This is intentional.** The contract never over-pays; every token
+   locked at creation is eventually paid out in full.
+
+### Worked example
+
+Schedule: `total_amount = 99`, `total_duration = 100 s`, no cliff.
+
+| elapsed (s) | exact pro-rata | `vested_amount` (integer) | dust |
+|-------------|---------------|--------------------------|------|
+| 0 | 0.00 | 0 | 0 |
+| 1 | 0.99 | 0 | 0 |
+| 50 | 49.50 | 49 | 0.5 |
+| 99 | 98.01 | 98 | 0.99 |
+| 100 | 99.00 | 99 *(returns `total_amount`)* | 0 |
+
+At `elapsed = 50` the beneficiary can claim `49` tokens, not `49.5`.
+The remaining `0.5` (truncated to `0` in integer arithmetic) is held in
+the contract until the schedule completes.
+
+### Integrator notes
+
+- Poll `get_claimable` to obtain the exact claimable amount at the current
+  ledger timestamp before calling `claim`.
+- Do not assume `get_claimable` grows by exactly `total_amount / total_duration`
+  per second; some seconds it may grow by 0.
+- The final claim (at or after `start_time + total_duration`) always returns
+  whatever remains in the schedule, guaranteeing no token is permanently stuck.
+
+---
+
+## Rounding behavior
+
+`vested_amount` uses integer (floor) division:
+
+```
+elapsed * total_amount / total_duration
+```
+
+Integer division truncates toward zero, so the result is always rounded
+**down** to the nearest whole token unit (stroop / base unit).
+
+### Consequences
+
+1. **Dust accumulates until schedule completion.** At any intermediate
+   timestamp the calculated vested amount may be slightly less than the
+   exact pro-rata share. The "missing" fraction of a token — the *dust* —
+   is not lost; it accumulates in the contract and becomes claimable only
+   when `elapsed >= total_duration`, at which point `vested_amount` returns
+   `total_amount` exactly.
+
+2. **Small totals amplify the effect.** The maximum dust at any point is
+   `total_duration - 1` base units. For a schedule with `total_amount = 1`
+   and `total_duration = 100`, the vested amount is `0` for the first 99
+   seconds and jumps to `1` only at `elapsed == 100`.
+
+3. **This is intentional.** The contract never over-pays; every token
+   locked at creation is eventually paid out in full.
+
+### Worked example
+
+Schedule: `total_amount = 99`, `total_duration = 100 s`, no cliff.
+
+| elapsed (s) | exact pro-rata | `vested_amount` (integer) | dust |
+|-------------|---------------|--------------------------|------|
+| 0 | 0.00 | 0 | 0 |
+| 1 | 0.99 | 0 | 0 |
+| 50 | 49.50 | 49 | 0.5 |
+| 99 | 98.01 | 98 | 0.99 |
+| 100 | 99.00 | 99 *(returns `total_amount`)* | 0 |
+
+At `elapsed = 50` the beneficiary can claim `49` tokens, not `49.5`.
+The remaining `0.5` (truncated to `0` in integer arithmetic) is held in
+the contract until the schedule completes.
+
+### Integrator notes
+
+- Poll `get_claimable` to obtain the exact claimable amount at the current
+  ledger timestamp before calling `claim`.
+- Do not assume `get_claimable` grows by exactly `total_amount / total_duration`
+  per second; some seconds it may grow by 0.
+- The final claim (at or after `start_time + total_duration`) always returns
+  whatever remains in the schedule, guaranteeing no token is permanently stuck.
 
 ---
 
@@ -689,6 +941,14 @@ Each row shows the function that raises it, the stable error code (from the
 | 6 | `ScheduleNotFound` | No schedule exists with the given `schedule_id` |
 | 7 | `ScheduleNotActive` | Schedule status is `Revoked` or `Completed` |
 
+### `update_beneficiary`
+
+| Error code | `VestingError` variant | Triggering condition |
+|:----------:|------------------------|----------------------|
+| 6 | `ScheduleNotFound` | No schedule exists with the given `schedule_id` |
+| 7 | `ScheduleNotActive` | Schedule status is already `Revoked` or `Completed` |
+| 12 | `CliffAlreadyReached` | Current ledger timestamp ≥ `start_time + cliff_duration` |
+
 ### `pause` / `unpause` / `transfer_admin`
 
 These functions panic with a Rust `expect` (not `VestingError`) when the
@@ -699,12 +959,19 @@ contract has not been initialised (i.e., the `ADMIN` storage key is missing):
 | `"not initialized"` | `transfer_admin`, `get_admin` | `ADMIN` key absent from instance storage |
 
 Admin-only functions (`pause`, `unpause`, `transfer_admin`, `create_schedule`,
-`revoke`) will also panic if the required authorization is not satisfied
-(`require_auth` failure), which the Soroban host surfaces as an auth error
-rather than a contract-level panic string.
+`revoke`, `update_beneficiary`) will also panic if the required authorization is
+not satisfied (`require_auth` failure), which the Soroban host surfaces as an auth
+error rather than a contract-level panic string.
 
 ### Read-only getters
 
 | Error code | `VestingError` variant | Function | Triggering condition |
 |:----------:|------------------------|----------|----------------------|
 | 6 | `ScheduleNotFound` | `get_schedule`, `get_claimable`, `get_unvested_amount`, `get_claimed_by_beneficiary` | `schedule_id` does not exist |
+
+---
+
+## Error Reference
+
+See [docs/error-reference.md](../../docs/error-reference.md) for a consolidated
+table of every panic and typed error across all three contracts.

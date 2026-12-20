@@ -214,3 +214,8 @@ Before opening a PR for a new contract:
 - [ ] README architecture diagram updated
 - [ ] `contracts/mycontract/README.md` created (function reference, storage keys, events)
 - [ ] `CHANGELOG.md` updated under `[Unreleased]`
+
+When bumping the `soroban-sdk` version itself, follow
+[docs/soroban-sdk-upgrade.md](soroban-sdk-upgrade.md) instead of this
+checklist; it covers the lockfile refresh and the WASM-hash consequences of
+an SDK change.
