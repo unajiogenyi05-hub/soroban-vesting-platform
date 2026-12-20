@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Fixed
+
+- contracts/vesting/README.md: removed three duplicate `## Rounding behavior` sections and merged their integrator notes into one, keeping the worked example table. Removed the earlier plain `## Rounding` section. Removed duplicate `### get_claimable_at`, `### get_unvested_amount`, and `### is_admin` function headings, keeping the more complete copy of each. Replaced all four `("cancelld",)` occurrences with `("cancelled",)` to match `symbol_short!("cancelled")` in the contract source. Replaced the nonexistent `total_claimed_for_beneficiary` section with correct sections for `get_claimed_by_beneficiary` and `total_claimable_for_beneficiary`. Added sections for `batch_create_schedule`, `time_until_fully_vested`, and `is_claimable` derived from their doc comments and source. Updated `ScheduleStatus` listing to include `Cancelled`. Standardised the revoke event payload on `(schedule_id, unvested)` in both the function section and the events table, matching the `env.events().publish` call. Added `VestingError::ScheduleNotStarted` (11) to the error codes table. Closes #512.
 ### Tests
 - contracts/multisig/src/lib.rs: `test_confirm_on_cancelled_proposal_panics` (#228).
   Verifies that `confirm()` panics with `"proposal not pending"` when called on a
