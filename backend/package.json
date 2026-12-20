@@ -27,5 +27,10 @@
   },
   "engines": {
     "node": ">=18.0.0"
+  },
+  "nodemonConfig": {
+    "watch": ["src/"],
+    "ext": "js,json",
+    "ignore": ["src/**/*.test.js", "coverage/"]
   }
 }
