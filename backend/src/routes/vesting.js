@@ -27,6 +27,9 @@ const contractIdMiddleware = require('../middleware/contractId')(
 
 const router = Router();
 
+const VESTING_CONTRACT_ID = process.env.VESTING_CONTRACT_ID || '';
+const contractIdMiddleware = contractIdMiddlewareFactory(VESTING_CONTRACT_ID);
+
 // ── Routes ───────────────────────────────────────────────────────────────────
 
 /**
