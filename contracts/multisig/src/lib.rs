@@ -1467,6 +1467,36 @@ mod tests {
         ms.cancel(&o1, &id);
     }
 
+    // ── Issue #338: proposal_count() increments by 1 for each submit ─────────
+    //
+    // submit() increments PROP_COUNT by 1 each time it is called.
+    // proposal_count() reads that counter.  Existing tests submit proposals
+    // but never assert the running total from 0 → N explicitly.
+
+    #[test]
+    fn test_proposal_count_increments_correctly() {
+        let (env, contract_id, o1, _o2, _o3) = setup_2of3();
+        let ms = MultisigContractClient::new(&env, &contract_id);
+        let stub_id = env.register(stub_token::StubToken, ());
+
+        // Fresh contract: no proposals yet.
+        assert_eq!(ms.proposal_count(), 0);
+
+        ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "a"),
+        );
+        assert_eq!(ms.proposal_count(), 1);
+
+        ms.submit(
+            &o1,
+            &call_action(&env, &stub_id, symbol_short!("ping")),
+            &String::from_str(&env, "b"),
+        );
+        assert_eq!(ms.proposal_count(), 2);
+    }
+
     // ── Issue #69: revoke_confirmation() without a prior confirm() panics ────
     //
     // revoke_confirmation() reads DataKey::Confirm(proposal_id, owner) and
