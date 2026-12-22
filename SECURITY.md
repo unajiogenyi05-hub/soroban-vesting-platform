@@ -76,7 +76,7 @@ Use GitHub's built-in private vulnerability reporting:
 
 For a detailed per-function authorization table, CEI compliance notes, integer
 overflow guards, and known limitations see
-[docs/security-architecture.md](docs/security-architecture.md).
+[docs/security-model.md](docs/security-model.md).
 
 ---
 

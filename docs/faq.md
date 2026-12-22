@@ -14,7 +14,7 @@ referenced files for the authoritative implementation.
 4. [Why is revoke() not pause-gated?](#4-why-is-revoke-not-pause-gated)
 5. [Why is execute() permissionless in the multisig?](#5-why-is-execute-permissionless-in-the-multisig)
 6. [How do I use the multisig as the vesting admin?](#6-how-do-i-use-the-multisig-as-the-vesting-admin)
-7. [What is the difference between Completed and Revoked status?](#7-what-is-the-difference-between-completed-and-revoked-status)
+7. [What is the difference between Completed, Revoked, and Cancelled status?](#7-what-is-the-difference-between-completed-revoked-and-cancelled-status)
 8. [What does extend\_ttl() do and when should I call it?](#8-what-does-extend_ttl-do-and-when-should-i-call-it)
 9. [How do I restore an archived contract entry?](#9-how-do-i-restore-an-archived-contract-entry)
 10. [Is this safe to use on mainnet?](#10-is-this-safe-to-use-on-mainnet)
@@ -26,6 +26,7 @@ referenced files for the authoritative implementation.
 16. [How do I run the backend locally without a deployed contract?](#16-how-do-i-run-the-backend-locally-without-a-deployed-contract)
 17. [Is there a way to test without deploying to Testnet?](#17-is-there-a-way-to-test-without-deploying-to-testnet)
 18. [Why does claim() fail with "nothing to claim"?](#18-why-does-claim-fail-with-nothing-to-claim)
+19. [When should I cancel a schedule instead of revoking it?](#19-when-should-i-cancel-a-schedule-instead-of-revoking-it)
 
 ---
 
@@ -75,8 +76,9 @@ rounding losses.
 
 **Practical consequence:** With `total_amount = 1` and `total_duration = 100`,
 `get_claimable()` returns `0` for every timestamp before the end, and `1`
-exactly at `elapsed >= 100`.  This is correct and tested in
-`test_create_schedule_minimum_amount_one`.
+exactly at `elapsed >= 100`.  This is correct: `vested_amount()` returns
+`schedule.total_amount` directly when `elapsed >= total_duration`, so the full
+amount is paid out regardless of prior rounding losses.
 
 No tokens are permanently lost.  The total amount is always conserved:
 
@@ -171,28 +173,30 @@ An end-to-end test for this flow is in `test_multisig_create_schedule` inside
 
 ---
 
-## 7. What is the difference between Completed and Revoked status?
+## 7. What is the difference between Completed, Revoked, and Cancelled status?
 
-Both statuses indicate a schedule is no longer active.  The difference is how
-they are reached:
+A schedule can end in three ways depending on how it was closed out:
 
 | Status | How reached | Tokens |
 |--------|-------------|--------|
 | `Completed` | Beneficiary claimed the full `total_amount` | All tokens transferred to beneficiary |
-| `Revoked` | Admin called `revoke()` before full vesting | Vested-but-unclaimed tokens go to beneficiary; unvested tokens go to the `recipient` address passed to `revoke()` |
+| `Revoked` | Admin called `revoke()` after vesting started | Vested-but-unclaimed tokens go to beneficiary; unvested tokens go to the `recipient` address passed to `revoke()` |
+| `Cancelled` | Admin called `cancel_schedule()` before `start_time` | Full `total_amount` refunded to the `recipient` address; no tokens have vested since the schedule never started |
 
-In both cases `get_claimable()` returns `0` because:
+In all three cases `get_claimable()` returns `0`:
 
 - **Completed:** `claimed_amount == total_amount`, so `vested - claimed = 0`.
 - **Revoked:** `revoke()` sets `claimed_amount = vested_amount` before
   transferring tokens, so `vested - claimed = 0` for the current timestamp.
+- **Cancelled:** no vesting ever occurred; `total_amount` was refunded in full.
 
-Neither a Completed nor a Revoked schedule can be claimed or revoked again —
-both operations check `schedule.status == Active` and panic with
-`VestingError::ScheduleNotActive` otherwise.
+None of these schedules can be claimed, revoked, or cancelled again — `claim()`,
+`revoke()`, and `cancel_schedule()` all check `schedule.status == Active` and
+panic with `VestingError::ScheduleNotActive` (code 7) if the schedule is not
+active.
 
-Source: `ScheduleStatus` enum and `claim()` / `revoke()` in
-`contracts/vesting/src/lib.rs`.
+Source: `ScheduleStatus` enum and `claim()` / `revoke()` / `cancel_schedule()`
+in `contracts/vesting/src/lib.rs`.
 
 ---
 
@@ -367,26 +371,47 @@ field documented in `contracts/vesting/README.md`.
 
 ## 14. Can the beneficiary transfer their schedule to another address?
 
-Yes — the beneficiary drives the transfer themselves via
-`transfer_beneficiary(schedule_id, new_beneficiary)`:
+Yes. There are two entry points depending on who needs to act:
 
-- the **current** beneficiary of the schedule must authorize the call;
-- the schedule must be `Active` (not Revoked or Completed) and the contract
-  must not be paused;
-- all vesting parameters and `claimed_amount` are preserved, so the new
-  beneficiary inherits exactly where the schedule left off;
-- both `BeneficiarySchedules` index entries are updated atomically — the ID
-  disappears from the old beneficiary's list and appears in the new one;
-- the call emits `("benXfer",)` with
-  `(schedule_id, old_beneficiary, new_beneficiary)`.
+### `transfer_beneficiary(schedule_id, new_beneficiary)` — beneficiary-initiated
+
+- The **current** beneficiary must authorize the call.
+- The schedule must be `Active` and the contract must not be paused.
+- Works at any point while the schedule is active — before or after the cliff.
+- All vesting parameters and `claimed_amount` are preserved; the new beneficiary
+  inherits exactly where the schedule left off.
+- Both `BeneficiarySchedules` index entries are updated atomically — the ID
+  disappears from the old beneficiary's list and appears in the new one.
+- Emits `("benXfer",)` with `(schedule_id, old_beneficiary, new_beneficiary)`.
 
 After the transfer only the new beneficiary can `claim()`; the old address has
-no further rights over the schedule.  This is deliberately a beneficiary-side
-operation: the admin cannot reassign a schedule on the beneficiary's behalf.
-If the admin must replace a beneficiary address (for example a lost wallet),
-the available admin-side route today is `revoke()` followed by
-`create_schedule()` with the corrected address — see
-`contracts/vesting/README.md` for both functions.
+no further rights over the schedule.
+
+### `update_beneficiary(schedule_id, new_beneficiary)` — admin-initiated correction
+
+- Requires **admin** authorization.
+- The schedule must be `Active`.
+- Only allowed **before the cliff end**: `now < start_time + cliff_duration`.
+  This covers the lost-wallet case where a beneficiary loses wallet access
+  before any tokens have vested; before the cliff the vested and claimed amounts
+  are both 0, so there is no outstanding balance to reconcile.
+- All vesting parameters and `claimed_amount` are preserved.
+- Both `BeneficiarySchedules` index entries updated atomically.
+- Emits `("benXfer",)` with `(schedule_id, old_beneficiary, new_beneficiary)`.
+
+### After the cliff has passed
+
+Once `now >= start_time + cliff_duration`, `update_beneficiary` is no longer
+available. The options are:
+
+1. Have the beneficiary call `transfer_beneficiary` themselves (if they still
+   control the wallet).
+2. Admin calls `revoke()` to close the schedule (paying out any vested tokens to
+   the current beneficiary) then `create_schedule()` with the corrected address
+   for the remaining unvested amount.
+
+Source: `transfer_beneficiary()` and `update_beneficiary()` in
+`contracts/vesting/src/lib.rs`.
 
 ---
 
@@ -522,3 +547,37 @@ way for dashboards and bots to decide whether a claim is worth submitting.
 Source: `claim()` and `get_claimable()` in `contracts/vesting/src/lib.rs`;
 error table in `contracts/vesting/README.md`.
 
+---
+
+## 19. When should I cancel a schedule instead of revoking it?
+
+Use `cancel_schedule` when the schedule has not yet started; use `revoke` for
+in-progress schedules.
+
+| | `cancel_schedule` | `revoke` |
+|---|---|---|
+| **Timing guard** | Only before `start_time` (`now < start_time`) | Any time while the schedule is `Active` |
+| **Tokens returned to `recipient`** | Full `total_amount` | Unvested portion only |
+| **Tokens paid to beneficiary** | Nothing (no tokens have vested) | Any vested-but-unclaimed amount |
+| **Resulting status** | `Cancelled` | `Revoked` |
+| **Auth** | Admin | Admin |
+| **Pause-gated** | No | No |
+
+**Guards (from `contracts/vesting/src/lib.rs`):**
+
+- `cancel_schedule` panics with `VestingError::ScheduleNotStarted` (code 11)
+  if `now >= start_time` — use `revoke` instead for started schedules.
+- `revoke` has no timing restriction beyond the schedule being `Active`.
+
+**When to use each:**
+
+- Schedule created with wrong parameters and not yet started → `cancel_schedule`
+  (full refund, no beneficiary payment needed since nothing has vested).
+- Contributor leaves after vesting has begun → `revoke` (vested tokens have
+  already been earned and are paid to the beneficiary; unvested tokens return
+  to the treasury).
+- Schedule has started but is still inside the cliff window (tokens not yet
+  vested) → use `revoke`; `cancel_schedule` is no longer available after
+  `start_time`, even during the cliff period.
+
+Source: `cancel_schedule()` and `revoke()` in `contracts/vesting/src/lib.rs`.
