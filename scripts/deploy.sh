@@ -1,33 +1,31 @@
 #!/usr/bin/env bash
-# deploy.sh  — Build and deploy a single Soroban contract
-# Usage: ./scripts/deploy.sh <contract-name> <network>
-# Example: ./scripts/deploy.sh vesting testnet
-#
-# Note: constructor arguments must be appended after a -- separator when
-# calling stellar contract deploy.  For example:
-#   ./scripts/deploy.sh vesting testnet -- --admin "$ADMIN"
-# See the "Deploy to Testnet" section of the project README for the full
-# commands with all required constructor arguments for each contract.
-# deploy.sh  — Build and deploy the vesting or token contract to Stellar
+# deploy.sh  — Build and deploy a single Soroban contract to Stellar
 #
 # Usage:
 #   ./scripts/deploy.sh <contract-name> [network]
 #
-# Supported contracts: vesting, token
+# Supported contracts: vesting, token, multisig
 # Network defaults to testnet.
 #
 # Required environment variables (set in .env or the calling shell):
 #   SOURCE_ACCOUNT — Stellar CLI key name or secret used to sign the deploy tx
 #   ADMIN          — Stellar address set as the contract admin at deploy time
+#                    (used for vesting and token; also defaults OWNERS for multisig)
 #
 # Additional variables for the token contract (optional, defaults shown):
 #   TOKEN_NAME     — token name     (default: "Vesting Token")
 #   TOKEN_SYMBOL   — token symbol   (default: "VEST")
 #   TOKEN_DECIMALS — decimal places (default: 7)
 #
+# Additional variables for the multisig contract (optional, defaults shown):
+#   OWNERS         — JSON array of owner addresses (default: '["$ADMIN"]')
+#   THRESHOLD      — required confirmations        (default: 1)
+#
 # Examples:
 #   ./scripts/deploy.sh vesting testnet
 #   ./scripts/deploy.sh token testnet
+#   ./scripts/deploy.sh multisig testnet
+#   OWNERS='["G...","G..."]' THRESHOLD=2 ./scripts/deploy.sh multisig testnet
 #
 # See docs/testnet-demo.md for a full step-by-step walkthrough.
 
@@ -77,8 +75,20 @@ case "$CONTRACT" in
     TOKEN_DECIMALS="${TOKEN_DECIMALS:-7}"
     CONSTRUCTOR_ARGS=(-- --admin "$ADMIN_ADDR" --name "\"${TOKEN_NAME}\"" --symbol "\"${TOKEN_SYMBOL}\"" --decimals "$TOKEN_DECIMALS" --initial_supply 0)
     ;;
+  multisig)
+    # OWNERS: JSON array of Stellar addresses (default: single-element array from ADMIN)
+    if [ -z "${OWNERS:-}" ]; then
+      OWNERS="[\"${ADMIN_ADDR}\"]"
+      echo "  OWNERS not set — defaulting to ADMIN: $ADMIN_ADDR"
+    fi
+    # THRESHOLD: number of confirmations required (default: 1)
+    THRESHOLD="${THRESHOLD:-1}"
+    echo "  Owners    : $OWNERS"
+    echo "  Threshold : $THRESHOLD"
+    CONSTRUCTOR_ARGS=(-- --owners "$OWNERS" --threshold "$THRESHOLD")
+    ;;
   *)
-    echo "✗ Unknown contract '${CONTRACT}'. Supported: vesting, token"
+    echo "✗ Unknown contract '${CONTRACT}'. Supported: vesting, token, multisig"
     echo "  Pass constructor args manually after a -- separator:"
     echo "  ./scripts/deploy.sh <name> <network> -- <args...>"
     exit 1

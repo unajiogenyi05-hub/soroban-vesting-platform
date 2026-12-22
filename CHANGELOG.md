@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- scripts/deploy.sh: added `multisig)` case to the constructor-argument switch so `./scripts/deploy.sh multisig <network>` and `make deploy-testnet` succeed; reads `OWNERS` (defaults to a single-element JSON array built from `ADMIN`) and `THRESHOLD` (default `1`); persists the returned contract ID under `multisig_<network>` in `deployments.json` exactly as the other cases do; updated the header comment and usage line to list all three supported contracts (`vesting`, `token`, `multisig`) and the variables each requires; updated the catch-all error message accordingly. CONTRIBUTING.md: corrected the description of `make check-env` — it verifies `SOURCE_ACCOUNT` and `ADMIN` (deploy inputs), not the contract IDs; pointed readers to `make check-contracts` for post-deploy ID verification. Closes #518.
+
 ### Changed
 - .github/workflows/ci.yml: replace invalid `uses: dtolnay/rust-toolchain@${{ matrix.toolchain }}` expression (GitHub Actions does not evaluate expressions in `uses` fields) with `uses: dtolnay/rust-toolchain@stable` and `with: { toolchain: ${{ matrix.toolchain }} }` so the contracts matrix job can start. Closes #495.
 - backend/eslint.config.js: replaced `backend/.eslintrc.json` with a flat ESLint configuration compatible with ESLint 9+. The new file loads `eslint:recommended` via `@eslint/js`, sets `globals.node` and `globals.jest` language options, and carries over the `no-unused-vars` rule with `argsIgnorePattern: "^_|next"` and `no-console: off`. Deleted `backend/.eslintrc.json` so only one configuration exists. Added `@eslint/js` and `globals` as dev dependencies in `backend/package.json`. `cd backend && npm run lint` now exits zero on the current source. Closes #501.
