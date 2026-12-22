@@ -120,9 +120,11 @@ See [`.env.example`(../.env.example) for all variables with inline comments. Key
 ### Validating environment before deploy
 
 `make deploy-testnet` depends on `make check-env`, which fails fast with a
-clear message if any of `VESTING_CONTRACT_ID`, `TOKEN_CONTRACT_ID` or
-`MULTISIG_CONTRACT_ID` are unset — preventing cryptic contract deploy
-failures downstream:
+clear message if `SOURCE_ACCOUNT` or `ADMIN` are unset — these are the
+deploy inputs the script reads. Contract IDs (`VESTING_CONTRACT_ID`,
+`TOKEN_CONTRACT_ID`, `MULTISIG_CONTRACT_ID`) are outputs of a successful
+deploy, not prerequisites; use `make check-contracts` to verify them after
+deployment.
 
 ```bash
 # Source .env, then validate required variables before deploying
@@ -131,7 +133,7 @@ make check-env
 make deploy-testnet
 ```
 
-`make check-env` exits non-zero when a required variable is missing.
+`make check-env` exits non-zero when `SOURCE_ACCOUNT` or `ADMIN` is missing.
 
 ---
 
