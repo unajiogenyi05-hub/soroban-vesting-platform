@@ -39,26 +39,17 @@ For a production DAO, do not use a 1-of-1 multisig. Its contract address is
 the vesting admin, and the multisig's owners are the only accounts that can
 govern schedule creation, revocation, pause operations, and admin migration.
 
-To transfer an existing vesting contract, invoke `transfer_admin` from the
-current admin and authorize the new multisig as well:
+> **Note:** `transfer_admin` requires both the current admin **and** `new_admin`
+> to authorize in the same transaction. A contract address (such as
+> `$MULTISIG_ID`) cannot co-sign a top-level transaction — it can only authorize
+> calls that originate from itself via `env.invoke_contract`. The deploy-time
+> `--admin "$MULTISIG_ID"` shown above is therefore the only supported path to
+> make a contract the vesting admin. If you need to migrate an existing vesting
+> contract to a new multisig admin, deploy a new vesting contract with the new
+> multisig as `--admin` and migrate state following
+> [upgrade-path.md](upgrade-path.md).
 
-```bash
-stellar contract invoke \
-  --id "$VESTING_ID" \
-  --source dao-owner-1 \
-  --network testnet \
-  -- transfer_admin \
-  --new_admin "$MULTISIG_ID"
-
-stellar contract invoke \
-  --id "$VESTING_ID" \
-  --source dao-owner-1 \
-  --network testnet \
-  -- get_admin
-```
-
-The final output should be `"$MULTISIG_ID"`. The treasury account that funds
-the schedules is separate from the vesting admin.
+The treasury account that funds the schedules is separate from the vesting admin.
 
 ## 2. Choosing an N-of-M threshold
 
@@ -92,9 +83,8 @@ rotation procedures, and test owner removal and threshold changes on Testnet.
 
 ## 3. Creating schedules via multisig proposal
 
-The treasury must hold the tokens and must authorize the vesting contract to
-pull `total_amount`. Mint or transfer the tokens to the treasury first, then
-approve the vesting contract as the treasury:
+The treasury must hold the tokens and authorize the transfer when
+`create_schedule` is called. Mint or transfer the tokens to the treasury first:
 
 ```bash
 stellar contract invoke \
@@ -107,10 +97,14 @@ stellar contract invoke \
   --amount 500000
 ```
 
-The vesting contract does not use the allowance when this implementation calls
-`token.transfer(from, ...)`; `from` must still hold enough tokens and must
-authorize the transfer. Keeping the treasury as `from` is therefore normal,
-while the multisig remains only the vesting admin.
+> **Note:** The `approve` step above is optional. `create_schedule` deposits
+> funds via `token.transfer(from, ...)`, which requires `from` to authorize the
+> transfer directly — no allowance is consumed by the vesting contract. You may
+> run `approve` for off-chain accounting purposes, but it is not required for the
+> deposit to succeed.
+
+The treasury address (`from`) must hold at least `total_amount` of the token
+and must authorize the transfer. The multisig remains only the vesting admin.
 
 Submit the schedule as a `ProposalAction::Call`:
 
@@ -318,30 +312,16 @@ stellar contract invoke \
 `transfer_admin` requires authorization from both the current admin and the
 new admin. `new_admin` must therefore be ready to authorize the handoff.
 
-For a vesting contract already governed by `$OLD_MULTISIG_ID`, submit the
-handoff through that multisig:
+For a vesting contract already governed by `$OLD_MULTISIG_ID`, the admin
+pointer cannot be migrated via `transfer_admin` to another contract address.
+`transfer_admin` requires the **new** admin to also authorize the same call,
+and a contract address cannot co-sign an incoming top-level transaction — it
+can only authorize calls that originate from itself via `env.invoke_contract`.
 
-```bash
-stellar contract invoke \
-  --id "$OLD_MULTISIG_ID" \
-  --source dao-owner-1 \
-  --network testnet \
-  -- submit \
-  --proposer "$OWNER_1" \
-  --action "{ \"Call\": { \"target\": \"$VESTING_ID\", \"function\": \"transfer_admin\", \"args\": [\"$NEW_MULTISIG_ID\"] } }" \
-  --description '"Migrate vesting admin to new multisig"'
-```
-
-Confirm and execute that proposal using the old multisig's threshold. Anyone
-may execute once the threshold is reached. Verify the result:
-
-```bash
-stellar contract invoke \
-  --id "$VESTING_ID" \
-  --source dao-relayer \
-  --network testnet \
-  -- get_admin
-```
+> **The supported path for contract-to-contract admin migration is
+> redeployment.** Deploy a new vesting contract with `--admin "$NEW_MULTISIG_ID"`
+> as the constructor argument so the new multisig is the admin from day one, then
+> migrate state following [upgrade-path.md](upgrade-path.md).
 
 Do not delete or decommission the old multisig until you have verified the
 new admin and completed at least one successful Testnet-style governance
