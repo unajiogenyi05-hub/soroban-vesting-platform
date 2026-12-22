@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- scripts/deploy.sh: added `multisig)` case to the constructor-argument switch so `./scripts/deploy.sh multisig <network>` and `make deploy-testnet` succeed; reads `OWNERS` (defaults to a single-element JSON array built from `ADMIN`) and `THRESHOLD` (default `1`); persists the returned contract ID under `multisig_<network>` in `deployments.json` exactly as the other cases do; updated the header comment and usage line to list all three supported contracts (`vesting`, `token`, `multisig`) and the variables each requires; updated the catch-all error message accordingly. CONTRIBUTING.md: corrected the description of `make check-env` — it verifies `SOURCE_ACCOUNT` and `ADMIN` (deploy inputs), not the contract IDs; pointed readers to `make check-contracts` for post-deploy ID verification. Closes #518.
+
 ### Changed
 - docs/security-model.md, docs/security-architecture.md: merged the two overlapping security pages into one canonical `docs/security-model.md`. Folded in the integer-overflow guard table and the multisig re-entrancy note from the architecture page; completed the vesting, token, and multisig authorization tables to include every public function (adding `batch_revoke`, `cancel_schedule`, `transfer_beneficiary`, `update_beneficiary`, and all multisig getters); deduplicated pause-semantics and known-limitations tables; deleted `docs/security-architecture.md` and updated `SECURITY.md` to link to `docs/security-model.md`. Closes #515.
 - .github/workflows/ci.yml: replace invalid `uses: dtolnay/rust-toolchain@${{ matrix.toolchain }}` expression (GitHub Actions does not evaluate expressions in `uses` fields) with `uses: dtolnay/rust-toolchain@stable` and `with: { toolchain: ${{ matrix.toolchain }} }` so the contracts matrix job can start. Closes #495.
