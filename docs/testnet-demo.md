@@ -161,7 +161,7 @@ stellar contract invoke \
   --schedule_id 1
 ```
 
-### 8. Verify on-chain
+### 9. Verify on-chain
 
 - **Stellar Expert** (contract storage):
   `https://stellar.expert/explorer/testnet/contract/<VESTING_ID>`
@@ -425,6 +425,10 @@ stellar contract invoke \
   --amount 500000
 ```
 
+> **Note:** The `approve` step above is optional — `create_schedule` deposits
+> funds via `token.transfer(from, ...)`, which requires `from` to authorize
+> the transfer directly. No allowance is consumed by the vesting contract.
+
 ### Step 4 — Submit a create_schedule proposal
 
 Encode the `create_schedule` parameters as a JSON object and submit a
@@ -441,7 +445,7 @@ stellar contract invoke \
   --network testnet \
   -- submit \
   --proposer "$ADMIN" \
-  --action "{ \"Call\": { \"target\": \"$VESTING_ID\", \"function\": \"create_schedule\", \"args\": [{ \"from\": \"$ADMIN\", \"beneficiary\": \"$BENEFICIARY\", \"token_address\": \"$TOKEN_ID\", \"total_amount\": 500000, \"start_time\": $START, \"cliff_duration\": 60, \"total_duration\": 200 }] } }" \
+  --action "{ \"Call\": { \"target\": \"$VESTING_ID\", \"function\": \"create_schedule\", \"args\": [{ \"from\": \"$ADMIN\", \"beneficiary\": \"$BENEFICIARY\", \"token_address\": \"$TOKEN_ID\", \"total_amount\": \"500000\", \"start_time\": $START, \"cliff_duration\": 60, \"total_duration\": 200 }] } }" \
   --description '"Create schedule for beneficiary"'
 ```
 
@@ -500,7 +504,7 @@ stellar contract invoke \
   --source my-admin \
   --network testnet \
   -- get_schedule \
-  --id 1
+  --schedule_id 1
 
 # Check claimable amount (0 before cliff, > 0 after)
 stellar contract invoke \
@@ -508,7 +512,7 @@ stellar contract invoke \
   --source my-admin \
   --network testnet \
   -- get_claimable \
-  --id 1
+  --schedule_id 1
 ```
 
 After 60 seconds (the cliff), the beneficiary can claim:

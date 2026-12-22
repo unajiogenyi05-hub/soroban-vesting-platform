@@ -69,9 +69,9 @@ Each `get_schedule` call returns a `VestingSchedule` struct with these fields:
 | `start_time` | `u64` | Unix timestamp (seconds) |
 | `cliff_duration` | `u64` | Seconds before anything vests |
 | `total_duration` | `u64` | Total seconds of linear vesting |
-| `status` | enum | `Active`, `Revoked`, or `Completed` |
+| `status` | enum | `Active`, `Revoked`, `Completed`, or `Cancelled` |
 
-Export only `Active` schedules. `Revoked` and `Completed` schedules have no
+Export only `Active` schedules. `Revoked`, `Completed`, and `Cancelled` schedules have no
 remaining obligation and do not need to be replayed on the new contract.
 
 **Export token balances:**
@@ -80,7 +80,7 @@ remaining obligation and do not need to be replayed on the new contract.
 # Balance held by the old vesting contract
 stellar contract invoke --id "$OLD_TOKEN_ID" \
   --source admin --network testnet \
-  -- balance --id "$OLD_VESTING_ID"
+  -- balance --account "$OLD_VESTING_ID"
 ```
 
 If you are deploying a new token contract alongside the new vesting contract,
@@ -144,7 +144,7 @@ stellar contract invoke --id "$NEW_VESTING_ID" \
       "from": "'"$ADMIN"'",
       "beneficiary": "'"$BEN1"'",
       "token_address": "'"$NEW_TOKEN_ID"'",
-      "total_amount": 750000,
+      "total_amount": "750000",
       "start_time": 1700000000,
       "cliff_duration": 7776000,
       "total_duration": 31536000
@@ -153,7 +153,7 @@ stellar contract invoke --id "$NEW_VESTING_ID" \
       "from": "'"$ADMIN"'",
       "beneficiary": "'"$BEN2"'",
       "token_address": "'"$NEW_TOKEN_ID"'",
-      "total_amount": 490000,
+      "total_amount": "490000",
       "start_time": 1700000000,
       "cliff_duration": 0,
       "total_duration": 15768000
@@ -259,9 +259,11 @@ the multisig is the current admin, `admin.require_auth()` inside the vesting
 contract is satisfied by the cross-contract call origin.
 
 The new vesting contract's `__constructor` sets it as its own admin at deploy
-time. If you want the multisig to govern the new contract as well, run a
-second `transfer_admin` call on the **new** vesting contract to hand admin
-from the deployer key to the multisig address.
+time. If you want the multisig to govern the new contract as well, deploy it
+with `--admin "$MULTISIG_ID"` as the constructor argument so the multisig is
+the admin from day one — no post-deploy `transfer_admin` call is needed or
+possible, since `transfer_admin` requires the new admin to co-sign and a
+contract address cannot co-sign a top-level transaction.
 
 ### Repeat for the token contract
 

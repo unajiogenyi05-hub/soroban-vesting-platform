@@ -198,6 +198,8 @@ stellar contract deploy \
   -- --owners "[\"$ADMIN\"]" --threshold 1
 ```
 
+> **Admin migration note:** `transfer_admin` requires both the current admin and the new admin to sign. A contract address cannot co-sign a top-level transaction, so setting a contract as the vesting admin must be done at deploy time via `--admin`. See [docs/integration-guide.md](docs/integration-guide.md) for details.
+
 ### Current Testnet deployment
 
 | Contract | ID | Explorer |
